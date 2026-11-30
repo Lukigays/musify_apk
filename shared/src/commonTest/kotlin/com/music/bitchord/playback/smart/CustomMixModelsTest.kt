@@ -52,9 +52,9 @@ class CustomMixModelsTest {
         assertEquals(1, camelotDistance(k1, k2))
         assertTrue(camelotDistance(k1, k3) > 1)
 
-        val s1 = Song("s1", "One", "Artist")
-        val s2 = Song("s2", "Two", "Artist")
-        val s3 = Song("s3", "Three", "Artist")
+        val s1 = Song(videoId = "s1", title = "One", artist = "Artist", thumbnailUrl = null)
+        val s2 = Song(videoId = "s2", title = "Two", artist = "Artist", thumbnailUrl = null)
+        val s3 = Song(videoId = "s3", title = "Three", artist = "Artist", thumbnailUrl = null)
         val analyses = mapOf(
             "s1" to TrackAnalysis(trackId = "s1", bpm = 128.0, key = "F minor", beatConfidence = 0.9, duration = 200.0),
             "s2" to TrackAnalysis(trackId = "s2", bpm = 96.0, key = "F# major", beatConfidence = 0.5, duration = 200.0),

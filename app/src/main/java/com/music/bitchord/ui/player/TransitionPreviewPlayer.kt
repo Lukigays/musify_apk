@@ -158,15 +158,15 @@ object TransitionPreviewPlayer {
                     videoId = outId,
                     title = view.outgoing.title,
                     artist = view.outgoing.artist,
-                    durationMs = view.outgoing.durationMs,
                     thumbnailUrl = view.outgoing.artworkUrl,
+                    durationText = formatMsForSong(view.outgoing.durationMs),
                 )
                 val inSong = Song(
                     videoId = inId,
                     title = view.incoming.title,
                     artist = view.incoming.artist,
-                    durationMs = view.incoming.durationMs,
                     thumbnailUrl = view.incoming.artworkUrl,
+                    durationText = formatMsForSong(view.incoming.durationMs),
                 )
                 val (outSources, inSources) = withContext(Dispatchers.IO) {
                     coroutineScope {
@@ -382,7 +382,7 @@ object TransitionPreviewPlayer {
             .build()
         return ExoPlayer.Builder(context, renderers)
             .setLooper(Looper.getMainLooper())
-            .setMediaSourceFactory(DefaultMediaSourceFactory(source.dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(source.factory))
             .setAudioAttributes(attrs, false)
             .build().apply {
                 repeatMode = Player.REPEAT_MODE_OFF
@@ -419,5 +419,11 @@ object TransitionPreviewPlayer {
         } else {
             mainHandler.post(releaseBlock)
         }
+    }
+
+    private fun formatMsForSong(ms: Long): String? {
+        if (ms <= 0L) return null
+        val totalSec = ms / 1000L
+        return "${totalSec / 60L}:${(totalSec % 60L).toString().padStart(2, '0')}"
     }
 }

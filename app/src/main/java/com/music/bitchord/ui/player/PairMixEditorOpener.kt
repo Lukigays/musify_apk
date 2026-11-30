@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaDataSource
 import android.net.Uri
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.MixDeck
 import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.download.Downloads
@@ -65,10 +66,10 @@ object PairMixEditorOpener {
                 a to b
             }
 
-            val outDurMs = outSong.durationMs.takeIf { it > 0L }
+            val outDurMs = outSong.durationMillis().takeIf { it > 0L }
                 ?: (outAnalysis.duration * 1000.0).toLong().takeIf { it > 0L }
                 ?: 180_000L
-            val inDurMs = inSong.durationMs.takeIf { it > 0L }
+            val inDurMs = inSong.durationMillis().takeIf { it > 0L }
                 ?: (inAnalysis.duration * 1000.0).toLong().takeIf { it > 0L }
                 ?: 180_000L
             val outDurSec = outDurMs / 1000.0
@@ -193,7 +194,7 @@ object PairMixEditorOpener {
         }
     }
 
-    private fun decodeWave(context: Context, song: Song, fromSec: Double, toSec: Double): MixWaveform.Bands? {
+    private suspend fun decodeWave(context: Context, song: Song, fromSec: Double, toSec: Double): MixWaveform.Bands? {
         val bins = ((toSec - fromSec) * 40.0).toInt().coerceIn(64, 2_400)
         val src = openDataSource(context, song) ?: return null
         return try {
@@ -203,7 +204,7 @@ object PairMixEditorOpener {
         }
     }
 
-    private fun openDataSource(context: Context, song: Song): MediaDataSource? {
+    private suspend fun openDataSource(context: Context, song: Song): MediaDataSource? {
         val local = song.localPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(java.io.File(it)) }
             ?: song.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
             ?: runCatching { Downloads.savedUri(context, song.videoId) }.getOrNull()
