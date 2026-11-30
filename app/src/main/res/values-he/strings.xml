@@ -1487,4 +1487,12 @@
     <string name="quick_preview_duck_volume_setting">עוצמת הנמכת רקע</string>
     <string name="quick_preview_duck_volume_subtitle">העוצמה שנשמרת לשיר המתנגן בזמן תצוגה מקדימה</string>
     <string name="quick_preview_duck_mute">השתק</string>
+    <string name="share_lyrics_video">שיתוף סרטון מילים</string>
+    <string name="lyrics_share_style_glass">זכוכית</string>
+    <string name="lyrics_share_style_classic">קלאסי</string>
+    <string name="lyrics_share_style_quote">ציטוט</string>
+    <string name="lyrics_share_cover_blur">עטיפה מטושטשת</string>
+    <string name="lyrics_share_mute_preview">השתקת תצוגה מקדימה</string>
+    <string name="lyrics_share_unmute_preview">ביטול השתקת תצוגה מקדימה</string>
+    <string name="lyrics_share_exported_silent">זרם השמע לא היה זמין, ולכן הקליפ יוצא ללא קול.</string>
 </resources>

@@ -1459,4 +1459,12 @@
     <string name="quick_preview_duck_volume_setting">Mức giảm âm nền</string>
     <string name="quick_preview_duck_volume_subtitle">Âm lượng giữ lại cho bài hát đang phát trong lúc nghe thử</string>
     <string name="quick_preview_duck_mute">Tắt tiếng</string>
+    <string name="share_lyrics_video">Chia sẻ video lời bài hát</string>
+    <string name="lyrics_share_style_glass">Kính mờ</string>
+    <string name="lyrics_share_style_classic">Cổ điển</string>
+    <string name="lyrics_share_style_quote">Trích dẫn</string>
+    <string name="lyrics_share_cover_blur">Ảnh bìa mờ</string>
+    <string name="lyrics_share_mute_preview">Tắt tiếng xem trước</string>
+    <string name="lyrics_share_unmute_preview">Bật tiếng xem trước</string>
+    <string name="lyrics_share_exported_silent">Luồng âm thanh không khả dụng nên video được xuất không có tiếng.</string>
 </resources>

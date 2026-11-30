@@ -956,6 +956,7 @@ fun NowPlayingScreen(
     onDismissLyricsOffset: () -> Unit,
     posterStudioOpen: Boolean = false,
     onDismissPosterStudio: () -> Unit = {},
+    shareLyricsTrigger: Int = 0,
     /** The width of the window the player is in — see [fullBleedArtworkAvailable]. */
     windowWidth: Dp,
     /**
@@ -1314,6 +1315,8 @@ fun NowPlayingScreen(
         subLines = lyricsTranslation.subLines,
         artworkUrl = remoteArt,
         haptics = haptics,
+        durationMs = durationMs,
+        currentPositionMs = { position.positionMs },
         onCard = { request ->
             shareScope.launch {
                 val backdrop = runCatching { backdropLayer.toImageBitmap() }.getOrNull()
@@ -1321,6 +1324,50 @@ fun NowPlayingScreen(
             }
         },
     )
+    LaunchedEffect(shareLyricsTrigger) {
+        if (shareLyricsTrigger <= 0 || !lyricsShareEnabled) return@LaunchedEffect
+        val source = lyrics ?: return@LaunchedEffect
+        val backdrop = runCatching { backdropLayer.toImageBitmap() }.getOrNull()
+        val quick = quickLyricsShareRequest(
+            song = song,
+            lines = source,
+            subLines = lyricsTranslation.subLines,
+            artworkUrl = remoteArt,
+            backdrop = backdrop,
+            durationMs = durationMs,
+            currentPositionMs = position.positionMs,
+        )
+        if (quick != null) {
+            if (lyricPicker.picking) lyricPicker.cancel()
+            lyricsShare = quick
+        }
+    }
+    // Pause main playback cleanly while the Share Lyrics Video sheet auditions
+    // its verse audio, and resume on dismiss if we were the ones who paused it.
+    val currentIsPlaying by rememberUpdatedState(isPlaying)
+    val currentOnPlayPause by rememberUpdatedState(onPlayPause)
+    val currentControlsLocked by rememberUpdatedState(controlsLocked)
+    var pausedMainForShare by remember { mutableStateOf(false) }
+    val shareSheetOpen = lyricsShare != null
+    LaunchedEffect(shareSheetOpen) {
+        if (shareSheetOpen) {
+            if (currentIsPlaying && !currentControlsLocked) {
+                pausedMainForShare = true
+                currentOnPlayPause()
+            }
+        } else if (pausedMainForShare) {
+            pausedMainForShare = false
+            if (!currentIsPlaying) currentOnPlayPause()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pausedMainForShare && !currentIsPlaying) {
+                pausedMainForShare = false
+                currentOnPlayPause()
+            }
+        }
+    }
     // A pick lives in the lyrics panel. Leaving it any way — the cover in the
     // header, a swipe, the queue — ends the pick, or its bar stays up over the
     // main player and keeps the transport hidden (see [SlidingPlayerDeck]).

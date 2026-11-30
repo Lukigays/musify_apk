@@ -1459,4 +1459,12 @@
     <string name="quick_preview_duck_volume_setting">背景压低音量</string>
     <string name="quick_preview_duck_volume_subtitle">试听期间当前歌曲保留的音量比例</string>
     <string name="quick_preview_duck_mute">静音</string>
+    <string name="share_lyrics_video">分享歌词视频</string>
+    <string name="lyrics_share_style_glass">玻璃</string>
+    <string name="lyrics_share_style_classic">经典</string>
+    <string name="lyrics_share_style_quote">引述</string>
+    <string name="lyrics_share_cover_blur">模糊封面</string>
+    <string name="lyrics_share_mute_preview">静音预览</string>
+    <string name="lyrics_share_unmute_preview">取消静音预览</string>
+    <string name="lyrics_share_exported_silent">音频流不可用，因此已无声导出该片段。</string>
 </resources>

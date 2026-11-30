@@ -1459,4 +1459,12 @@
     <string name="quick_preview_duck_volume_setting">Level peredaman latar</string>
     <string name="quick_preview_duck_volume_subtitle">Volume lagu yang sedang diputar selama pratinjau berjalan</string>
     <string name="quick_preview_duck_mute">Senyap</string>
+    <string name="share_lyrics_video">Bagikan video lirik</string>
+    <string name="lyrics_share_style_glass">Kaca</string>
+    <string name="lyrics_share_style_classic">Klasik</string>
+    <string name="lyrics_share_style_quote">Kutipan</string>
+    <string name="lyrics_share_cover_blur">Sampul buram</string>
+    <string name="lyrics_share_mute_preview">Bisukan pratinjau</string>
+    <string name="lyrics_share_unmute_preview">Bunyikan pratinjau</string>
+    <string name="lyrics_share_exported_silent">Stream audio tidak tersedia, jadi klip diekspor tanpa suara.</string>
 </resources>

@@ -177,6 +177,7 @@ fun SongActionsMenu(
     audioVersionMissing: Boolean = false,
     onShare: (() -> Unit)? = null,
     onPosterStudio: (() -> Unit)? = null,
+    onShareLyricsVideo: (() -> Unit)? = null,
     /**
      * Copies what the app logged while starting this track. Null everywhere
      * except the player, where "this track" means something.
@@ -412,6 +413,14 @@ fun SongActionsMenu(
             ActionRow(
                 icon = SfIcons.AutoAwesome,
                 label = stringResource(R.string.poster_studio),
+                accent = palette.accent,
+                onClick = it,
+            )
+        }
+        onShareLyricsVideo?.let {
+            ActionRow(
+                icon = SfIcons.Video,
+                label = stringResource(R.string.share_lyrics_video),
                 accent = palette.accent,
                 onClick = it,
             )

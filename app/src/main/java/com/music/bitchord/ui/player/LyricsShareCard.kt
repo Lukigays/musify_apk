@@ -2,84 +2,80 @@ package com.music.bitchord.ui.player
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.BlurMaskFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import com.music.bitchord.data.lyrics.CharGrowth
-import com.music.bitchord.data.lyrics.GrowingWord
-import com.music.bitchord.data.lyrics.LyricLine
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
+import androidx.palette.graphics.Palette
 import com.music.bitchord.R
+import com.music.bitchord.data.lyrics.CharGrowth
+import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.ui.replay.Fonts
 import com.music.bitchord.ui.replay.drawArtwork
 import com.music.bitchord.ui.replay.drawLogo
 import com.music.bitchord.ui.replay.ellipsised
 import com.music.bitchord.ui.replay.loadBitmap
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The picked lines as one picture, drawn to a bitmap you can send.
+ * Visual template for the shared lyric card / video.
  *
- * ## Why this is drawn rather than screenshotted
- *
- * The same reason the Replay is. A screenshot of the lyrics panel carries the
- * scrubber, the glow falloff, whichever lines happened to be on screen and the
- * status bar of that particular phone, so two people sharing the same verse
- * would send two different-looking pictures. A card laid out here is the verse,
- * the sleeve and this app's mark, and nothing else — and it is only as tall as
- * that verse needs, which holds it inside 1080×1920 (9:16): the shape a story
- * or a chat head expects. Keeping it there is the player's job, by refusing
- * more words at the pick rather than by shrinking them here.
- *
- * ## Why it isn't Compose
- *
- * `Bitmap` + `android.graphics.Canvas`, exactly as
- * [com.music.bitchord.ui.replay.ReplayPoster] does it, and for the same
- * reasons written up there: Compose offscreen on minSdk 26 is a cascade of
- * hardware bitmaps and layers that fails differently per device, while a
- * software canvas draws identically from API 26 up. The backdrop, the logo, the
- * fonts and the sleeve are shared with the Replay by importing them rather than
- * by copying, so the two cards cannot drift apart.
- *
- * ## Fitting the type
- *
- * A passage can be one line or twenty, so both the size and the height are
- * chosen rather than fixed: the layout is retried down a fixed ladder of sizes
- * until the rows stop overflowing, and the card is then grown to exactly the
- * room those rows take. The bottom rung of that ladder is a floor rather than a
- * last resort — no card ever sets type smaller than it to squeeze a passage
- * in, so a passage too long for the frame lengthens the card instead of being
- * cut, or made small enough to hold a phone at arm's length to read.
+ * - [GLASS]: iOS-style translucent frosted glass player card centered over blurred
+ *   album cover art (or Canvas video), featuring large square cover art, animated
+ *   equalizer waveform, live scrubber bar with elapsed/remaining timestamps, and
+ *   smoothly scrolling moving lyrics.
+ * - [CLASSIC]: Clean Spotify-style lyric share card with cover + song title/artist
+ *   at the top, rich album-tinted solid surface, bold moving lyrics, and bottom mark.
+ * - [QUOTE]: Musify's original quote card layout.
  */
+internal enum class LyricsCardStyle(@param:StringRes val label: Int) {
+    GLASS(R.string.lyrics_share_style_glass),
+    CLASSIC(R.string.lyrics_share_style_classic),
+    QUOTE(R.string.lyrics_share_style_quote),
+}
+
 internal suspend fun renderLyricsShareCard(
     context: Context,
     card: LyricsShareRequest,
-    /** The 1080×1920 story layout instead: see [layoutStory]. */
     story: Boolean = false,
-    /** The BitChord mark at the top right; without it the passage moves up into its room. */
     showLogo: Boolean = true,
-    /** No backdrop: the card alone, to lay over a video of one. */
     transparent: Boolean = false,
-): Bitmap = lyricsCardPainter(context, card, story, showLogo, transparent).render(null)
+    style: LyricsCardStyle = LyricsCardStyle.GLASS,
+    blurredCoverBackdrop: Boolean = true,
+): Bitmap = lyricsCardPainter(
+    context = context,
+    card = card,
+    story = story,
+    showLogo = showLogo,
+    transparent = transparent,
+    style = style,
+    blurredCoverBackdrop = blurredCoverBackdrop,
+).render(positionMs = null)
 
 /**
  * The card laid out once, ready to be drawn at any moment of the song.
  *
- * Everything that never moves — the backdrop, the mark, the sleeve and credit,
- * the story's frosted panel — is drawn here into one base picture; the passage
- * is drawn over it per frame by [LyricsCardPainter], so the share video and the
- * sheet's preview can animate the words without laying anything out again.
+ * Static chrome (backdrop, card container, cover art, title/artist, brand badge)
+ * is baked into `layout.base`; moving elements (scrolling synced lyrics, word
+ * sweeps, live scrubber bar + timestamps, and animated waveform bars) are drawn
+ * per frame by [LyricsCardPainter].
  */
 internal suspend fun lyricsCardPainter(
     context: Context,
@@ -87,32 +83,358 @@ internal suspend fun lyricsCardPainter(
     story: Boolean = false,
     showLogo: Boolean = true,
     transparent: Boolean = false,
+    style: LyricsCardStyle = LyricsCardStyle.GLASS,
+    blurredCoverBackdrop: Boolean = true,
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
-    val layout = if (story) {
-        layoutStory(context, type, card, cover, showLogo, transparent)
-    } else {
-        layoutCard(context, type, card, cover, showLogo, transparent)
+    val layout = when (style) {
+        LyricsCardStyle.GLASS -> layoutGlass(context, type, card, cover, story, showLogo, transparent, blurredCoverBackdrop)
+        LyricsCardStyle.CLASSIC -> layoutClassic(context, type, card, cover, story, showLogo, transparent, blurredCoverBackdrop)
+        LyricsCardStyle.QUOTE -> if (story) {
+            layoutStory(context, type, card, cover, showLogo, transparent, blurredCoverBackdrop)
+        } else {
+            layoutCard(context, type, card, cover, showLogo, transparent, blurredCoverBackdrop)
+        }
     }
-    LyricsCardPainter(layout, card.lines)
+    LyricsCardPainter(
+        layout = layout,
+        lines = card.lines,
+        trackDurationMs = card.durationMs,
+    )
 }
 
-/** A row of the passage, and where it sits on the card. */
-internal class PlacedRow internal constructor(val row: Row, val x: Float, val baseline: Float)
+internal class PlacedRow internal constructor(
+    val row: Row,
+    val x: Float,
+    val baseline: Float,
+    val top: Float,
+    val bottom: Float,
+)
 
-internal class CardLayout internal constructor(val width: Int, val height: Int, val base: Bitmap, val rows: List<PlacedRow>)
+internal class GlassVisualSpec(
+    val eqLeft: Float,
+    val eqCenterY: Float,
+    val barLeft: Float,
+    val barRight: Float,
+    val barTop: Float,
+    val timeBaselineY: Float,
+    val timePaint: Paint,
+    val timeRightPaint: Paint,
+)
 
-/** Places [plan]'s rows from [top] down, starting at [x]. */
+internal class CardLayout internal constructor(
+    val width: Int,
+    val height: Int,
+    val base: Bitmap,
+    val rows: List<PlacedRow>,
+    val lyricViewport: RectF? = null,
+    val glassVisuals: GlassVisualSpec? = null,
+)
+
 private fun place(plan: Plan, x: Float, top: Float): List<PlacedRow> {
     var y = top
     return plan.rows.map { row ->
-        val baseline = y + row.gapBefore - row.paint.ascent() +
+        val rowTop = y + row.gapBefore
+        val baseline = rowTop - row.paint.ascent() +
             if (row.isGap) row.paint.textSize * GAP_MARKER_OFFSET else 0f
+        val rowBottom = rowTop + row.height
         y += row.gapBefore + row.height
-        PlacedRow(row, x, baseline)
+        PlacedRow(row, x, baseline, rowTop, rowBottom)
     }
 }
+
+// ── Style 1: Frosted Glass Player (iOS / Reference 2 aesthetic) ─────────────
+
+private fun layoutGlass(
+    context: Context,
+    type: Fonts,
+    card: LyricsShareRequest,
+    cover: Bitmap?,
+    story: Boolean,
+    showLogo: Boolean,
+    transparent: Boolean,
+    blurredCoverBackdrop: Boolean,
+): CardLayout {
+    val frameH = if (story) MAX_CARD_H else GLASS_COMPACT_H
+    val bitmap = Bitmap.createBitmap(CARD_W, frameH.roundToInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    val blurredBg = if (!transparent) {
+        drawShareBackdrop(canvas, card, cover, frameH, blurredCoverBackdrop)
+    } else {
+        null
+    }
+
+    val panelW = GLASS_PANEL_W
+    val panelPad = GLASS_PAD
+    val contentW = panelW - panelPad * 2f
+    val artSize = if (story) GLASS_ART_STORY else GLASS_ART_COMPACT
+    val lyricViewportH = if (story) GLASS_LYRIC_VIEWPORT_STORY else GLASS_LYRIC_VIEWPORT_COMPACT
+
+    val headerH = 88f
+    val scrubberBlockH = 62f
+    val dividerBlockH = 38f
+    val panelH = panelPad + artSize + 30f + headerH + 20f + scrubberBlockH + dividerBlockH + lyricViewportH + panelPad * 0.85f
+    val panelLeft = (CARD_W - panelW) / 2f
+    val bottomPillReserve = if (showLogo) 76f else 0f
+    val panelTop = ((frameH - panelH - bottomPillReserve) / 2f).coerceAtLeast(if (story) 80f else 48f)
+    val panel = RectF(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH)
+
+    // Soft floating drop shadow underneath the frosted card.
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x70000000
+        maskFilter = BlurMaskFilter(44f, BlurMaskFilter.Blur.NORMAL)
+    }
+    canvas.drawRoundRect(
+        RectF(panel.left + 4f, panel.top + 18f, panel.right + 4f, panel.bottom + 24f),
+        GLASS_RADIUS,
+        GLASS_RADIUS,
+        shadowPaint,
+    )
+
+    // Frosted card body: samples blurred backdrop for glass depth + specular sheen.
+    val panelPath = Path().apply { addRoundRect(panel, GLASS_RADIUS, GLASS_RADIUS, Path.Direction.CW) }
+    canvas.save()
+    canvas.clipPath(panelPath)
+    if (blurredBg != null) {
+        val sampleRect = RectF(panel)
+        val srcRect = android.graphics.Rect(
+            sampleRect.left.roundToInt().coerceIn(0, blurredBg.width - 1),
+            sampleRect.top.roundToInt().coerceIn(0, blurredBg.height - 1),
+            sampleRect.right.roundToInt().coerceIn(1, blurredBg.width),
+            sampleRect.bottom.roundToInt().coerceIn(1, blurredBg.height),
+        )
+        val liftPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        canvas.drawBitmap(blurredBg, srcRect, panel, liftPaint)
+    }
+    // Translucent frosted glass wash so white UI stays high-contrast even on bright covers.
+    val glassWash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            panel.left,
+            panel.top,
+            panel.right,
+            panel.bottom,
+            intArrayOf(
+                if (transparent) 0x561B1C22 else 0x42FFFFFF,
+                if (transparent) 0x4414151A else 0x22FFFFFF,
+                if (transparent) 0x52121318 else 0x38000000,
+            ),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    canvas.drawRect(panel, glassWash)
+    val dimInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3A101116 }
+    canvas.drawRect(panel, dimInner)
+    canvas.restore()
+
+    // Specular iOS glass border rim.
+    val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f
+        shader = LinearGradient(
+            panel.left,
+            panel.top,
+            panel.right,
+            panel.bottom,
+            intArrayOf(0x88FFFFFF.toInt(), 0x2CFFFFFF, 0x52FFFFFF),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    canvas.drawRoundRect(panel, GLASS_RADIUS, GLASS_RADIUS, rimPaint)
+
+    // Large rounded-square album cover centered cleanly at top of the glass card.
+    val contentLeft = panel.left + panelPad
+    val artLeft = panel.left + (panelW - artSize) / 2f
+    val artTop = panel.top + panelPad
+    val artShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x48000000
+        maskFilter = BlurMaskFilter(26f, BlurMaskFilter.Blur.NORMAL)
+    }
+    canvas.drawRoundRect(
+        RectF(artLeft, artTop + 10f, artLeft + artSize, artTop + artSize + 14f),
+        GLASS_ART_RADIUS,
+        GLASS_ART_RADIUS,
+        artShadow,
+    )
+    drawRoundedCover(canvas, cover, card.song.title, artLeft, artTop, artSize, GLASS_ART_RADIUS)
+
+    // Title + Artist (left) and animated equalizer zone (right).
+    val creditTop = artTop + artSize + 30f
+    val eqZoneW = 92f
+    val textRoom = contentW - eqZoneW - 18f
+    val titlePaint = type.heading(38f, Color.WHITE).apply { letterSpacing = -0.015f }
+    val artistPaint = type.body(32f, 0xB8FFFFFF.toInt())
+    canvas.drawText(ellipsised(card.song.title, titlePaint, textRoom), contentLeft, creditTop + 36f, titlePaint)
+    canvas.drawText(ellipsised(card.song.artist, artistPaint, textRoom), contentLeft, creditTop + 78f, artistPaint)
+
+    // Thin subtle hairline separator above moving lyrics.
+    val barTop = creditTop + headerH + 20f
+    val timeBaselineY = barTop + 44f
+    val dividerY = barTop + scrubberBlockH + 16f
+    val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x26FFFFFF
+        strokeWidth = 1.6f
+    }
+    canvas.drawLine(contentLeft, dividerY, contentLeft + contentW, dividerY, dividerPaint)
+
+    // Optional floating pill at bottom (reminiscent of iOS output badge).
+    if (showLogo) {
+        val pillY = (panel.bottom + 36f).coerceAtMost(frameH - 38f)
+        drawGlassBrandPill(canvas, context, type, CARD_W / 2f, pillY)
+    }
+
+    // Moving lyrics viewport inside the lower portion of the frosted card.
+    val viewportTop = dividerY + 20f
+    val viewport = RectF(contentLeft, viewportTop, contentLeft + contentW, viewportTop + lyricViewportH)
+    val plan = fittestPlan(
+        type = type,
+        lines = card.lines,
+        room = lyricViewportH * 1.65f,
+        width = contentW,
+        ladder = GLASS_LADDER,
+    )
+    val placed = place(plan, contentLeft, viewportTop)
+
+    val timePaint = type.body(24f, 0x9EFFFFFF.toInt(), bold = true)
+    val timeRightPaint = type.body(24f, 0x9EFFFFFF.toInt(), bold = true).apply {
+        textAlign = Paint.Align.RIGHT
+    }
+
+    return CardLayout(
+        width = bitmap.width,
+        height = bitmap.height,
+        base = bitmap,
+        rows = placed,
+        lyricViewport = viewport,
+        glassVisuals = GlassVisualSpec(
+            eqLeft = contentLeft + contentW - eqZoneW + 14f,
+            eqCenterY = creditTop + 44f,
+            barLeft = contentLeft,
+            barRight = contentLeft + contentW,
+            barTop = barTop,
+            timeBaselineY = timeBaselineY,
+            timePaint = timePaint,
+            timeRightPaint = timeRightPaint,
+        ),
+    )
+}
+
+// ── Style 2: Classic Card (Spotify / Reference 1 aesthetic) ──────────────────
+
+private fun layoutClassic(
+    context: Context,
+    type: Fonts,
+    card: LyricsShareRequest,
+    cover: Bitmap?,
+    story: Boolean,
+    showLogo: Boolean,
+    transparent: Boolean,
+    blurredCoverBackdrop: Boolean,
+): CardLayout {
+    val surfaceColor = extractCardSurfaceColor(cover)
+    val cardW = if (story) CLASSIC_STORY_W else CARD_W.toFloat()
+    val margin = if (story) 58f else 72f
+    val contentW = cardW - margin * 2f
+    val thumbSize = if (story) 108f else 124f
+    val headerGap = 44f
+    val footerH = if (showLogo) 72f else 24f
+
+    val maxLyricRoom = if (story) 960f else (MAX_CARD_H - margin * 2f - thumbSize - headerGap - footerH)
+    val plan = fittestPlan(
+        type = type,
+        lines = card.lines,
+        room = maxLyricRoom,
+        width = contentW,
+        ladder = if (story) STORY_LADDER else CLASSIC_LADDER,
+    )
+
+    val viewportMaxH = if (story) 1040f else 1280f
+    val naturalContentH = plan.content
+    val lyricViewportH = naturalContentH.coerceAtMost(viewportMaxH)
+
+    val innerCardH = margin + thumbSize + headerGap + lyricViewportH + 46f + footerH + margin * 0.65f
+    val frameH = if (story) MAX_CARD_H else innerCardH.coerceAtLeast(520f)
+    val bitmap = Bitmap.createBitmap(CARD_W, frameH.roundToInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    if (story && !transparent) {
+        drawShareBackdrop(canvas, card, cover, frameH, blurredCoverBackdrop)
+    }
+
+    val cardLeft = (CARD_W - cardW) / 2f
+    val cardTop = if (story) ((frameH - innerCardH) / 2f).coerceAtLeast(100f) else 0f
+    val cardRect = RectF(cardLeft, cardTop, cardLeft + cardW, cardTop + innerCardH)
+    val cornerRadius = if (story) 38f else 42f
+
+    if (story) {
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x6A000000
+            maskFilter = BlurMaskFilter(38f, BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.drawRoundRect(
+            RectF(cardRect.left, cardRect.top + 16f, cardRect.right, cardRect.bottom + 20f),
+            cornerRadius,
+            cornerRadius,
+            shadow,
+        )
+    }
+
+    val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surfaceColor }
+    if (story) {
+        canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, surfacePaint)
+        val subtleBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            color = 0x20FFFFFF
+        }
+        canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, subtleBorder)
+    } else {
+        canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, surfacePaint)
+    }
+
+    // Top Header: Album Art (left) + Song Title & Artist (right), matching Ref 1.
+    val x = cardLeft + margin
+    val thumbY = cardTop + margin
+    drawRoundedCover(canvas, cover, card.song.title, x, thumbY, thumbSize, 14f)
+    val textX = x + thumbSize + 28f
+    val textRoom = cardLeft + cardW - margin - textX
+    val titlePaint = type.heading(if (story) 38f else 42f, Color.WHITE)
+    val artistPaint = type.body(if (story) 31f else 34f, 0xCCFFFFFF.toInt())
+    canvas.drawText(ellipsised(card.song.title, titlePaint, textRoom), textX, thumbY + thumbSize * 0.44f, titlePaint)
+    canvas.drawText(ellipsised(card.song.artist, artistPaint, textRoom), textX, thumbY + thumbSize * 0.80f, artistPaint)
+
+    // Bottom-left Brand Mark, matching Ref 1.
+    if (showLogo) {
+        val brandY = cardRect.bottom - margin * 0.72f
+        val mark = runCatching { ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null) }.getOrNull()
+        var brandX = x
+        val brandPaint = type.heading(36f, 0xF0FFFFFF.toInt())
+        if (mark != null) {
+            val mh = 30f
+            val mw = mh * mark.intrinsicWidth / mark.intrinsicHeight.coerceAtLeast(1)
+            mark.setTint(0xF0FFFFFF.toInt())
+            mark.setBounds(brandX.roundToInt(), (brandY - mh + 2f).roundToInt(), (brandX + mw).roundToInt(), (brandY + 2f).roundToInt())
+            mark.draw(canvas)
+            brandX += mw + 14f
+        }
+        canvas.drawText(BRAND, brandX, brandY, brandPaint)
+    }
+
+    val bodyTop = thumbY + thumbSize + headerGap
+    val viewport = RectF(x, bodyTop, x + contentW, bodyTop + lyricViewportH)
+    return CardLayout(
+        width = bitmap.width,
+        height = bitmap.height,
+        base = bitmap,
+        rows = place(plan, x, bodyTop),
+        lyricViewport = if (naturalContentH > viewportMaxH) viewport else null,
+    )
+}
+
+// ── Style 3: Original Quote / Story layouts (Enhanced) ───────────────────────
 
 private fun layoutCard(
     context: Context,
@@ -121,34 +443,19 @@ private fun layoutCard(
     cover: Bitmap?,
     showLogo: Boolean,
     transparent: Boolean,
+    blurredCoverBackdrop: Boolean,
 ): CardLayout {
-    // ── Sizing ──────────────────────────────────────────────────────────────
-    // No room is reserved for the words to sit in: they get their own height,
-    // and the card is built down from that number. A chorus comes out a strip
-    // barely taller than its own text instead of a 9:16 sheet with a paragraph
-    // floating in the middle of it, and the size comes down only as far as the
-    // ladder goes — past that the frame gives rather than the type does.
-    // With no mark the passage starts at the same margin the footer keeps below.
     val headTop = if (showLogo) HEADER_BOTTOM + GAP_ABOVE_BODY else FOOTER_PAD
     val frameRoom = MAX_CARD_H - FOOTER_THUMB - FOOTER_PAD - GAP_BELOW_BODY - headTop
     val plan = fittestPlan(type, card.lines, frameRoom)
     val bodyTop = headTop
-    // The passage ends where its own rows end, and everything under it — the
-    // gap, the sleeve credit, the foot — hangs off that. Because the card is
-    // measured from the same sum the rows are drawn from, no line can ever
-    // land past the bottom by a rounding error and be replaced by a mark
-    // saying something was left out.
     val bodyBottom = bodyTop + plan.content
     val cardH = bodyBottom + GAP_BELOW_BODY + FOOTER_THUMB + FOOTER_PAD
 
     val bitmap = Bitmap.createBitmap(CARD_W, cardH.roundToInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    if (!transparent) drawPlayerBackdrop(canvas, card.backdrop, cardH)
+    if (!transparent) drawShareBackdrop(canvas, card, cover, cardH, blurredCoverBackdrop)
 
-    // ── Header ──────────────────────────────────────────────────────────────
-    // The mark alone, at the top right — the same one the Replay carries, so
-    // two of these cards still read as one family. Nothing else goes above
-    // the passage: the picture is the verse, not a caption for it.
     if (showLogo) {
         val brand = type.heading(46f, 0xE6FFFFFF.toInt()).apply {
             textAlign = Paint.Align.RIGHT
@@ -162,8 +469,6 @@ private fun layoutCard(
         )
     }
 
-    // ── Footer ──────────────────────────────────────────────────────────────
-    // Which song this is — which only the backdrop had been saying until now.
     val thumbY = cardH - FOOTER_PAD - FOOTER_THUMB
     drawArtwork(canvas, cover, card.song.title, CARD_MARGIN, thumbY, FOOTER_THUMB, false)
     val textX = CARD_MARGIN + FOOTER_THUMB + 34f
@@ -173,19 +478,9 @@ private fun layoutCard(
     val artist = type.body(42f, 0x99FFFFFF.toInt())
     canvas.drawText(ellipsised(card.song.artist, artist, room), textX, thumbY + 132f, artist)
 
-    // ── The passage ─────────────────────────────────────────────────────────
-    // Every row that exists is drawn: the frame is measured from wherever
-    // these rows end, so there is never room to be short of and nothing that
-    // has to be cut to make it.
     return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, CARD_MARGIN, bodyTop))
 }
 
-/**
- * The story: the whole 9:16 frame is the song's blurred colours, and the
- * passage sits in a small frosted card in the middle of it with the song
- * under the words — the way Apple Music shares lyrics to a story — so the
- * story app's own furniture at the top and bottom never lands on the words.
- */
 private fun layoutStory(
     context: Context,
     type: Fonts,
@@ -193,15 +488,15 @@ private fun layoutStory(
     cover: Bitmap?,
     showLogo: Boolean,
     transparent: Boolean,
+    blurredCoverBackdrop: Boolean,
 ): CardLayout {
     val height = MAX_CARD_H
     val bitmap = Bitmap.createBitmap(CARD_W, height.roundToInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    if (!transparent) drawPlayerBackdrop(canvas, card.backdrop, height)
+    if (!transparent) drawShareBackdrop(canvas, card, cover, height, blurredCoverBackdrop)
 
     val left = (CARD_W - STORY_PANEL_W) / 2f
     val contentW = STORY_PANEL_W - STORY_PAD * 2
-    // The song sits on its own lighter band across the foot of the card.
     val bandH = STORY_BAND_PAD * 2 + STORY_THUMB
     val lyricRoom = STORY_PANEL_MAX_H - STORY_PAD * 2 - bandH
     val plan = fittestPlan(type, card.lines, lyricRoom, contentW, STORY_LADDER)
@@ -209,18 +504,15 @@ private fun layoutStory(
     val top = (height - panelH) / 2f
     val panel = RectF(left, top, left + STORY_PANEL_W, top + panelH)
 
-    // Frosted glass, faked on a software canvas: the backdrop is already a
-    // blur, so a light grey veil — lighter than the frame, as Apple's is — and
-    // a hairline rim read as the same material.
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    fill.color = 0x12000000
+    fill.color = 0x26000000
     canvas.drawRoundRect(panel, STORY_RADIUS, STORY_RADIUS, fill)
-    fill.color = 0x1FFFFFFF
+    fill.color = 0x22FFFFFF
     canvas.drawRoundRect(panel, STORY_RADIUS, STORY_RADIUS, fill)
     val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f
-        color = 0x1FFFFFFF
+        color = 0x33FFFFFF
     }
     val bandTop = panel.bottom - bandH
     canvas.save()
@@ -231,18 +523,13 @@ private fun layoutStory(
     canvas.drawRoundRect(panel, STORY_RADIUS, STORY_RADIUS, rim)
 
     val x = left + STORY_PAD
-
-    // The song, and under it the app it came from in place of Apple's "Music".
     val thumbY = bandTop + STORY_BAND_PAD
     drawArtwork(canvas, cover, card.song.title, x, thumbY, STORY_THUMB, false)
     val textX = x + STORY_THUMB + 28f
     val room = left + STORY_PANEL_W - STORY_PAD - textX
-    // Title and artist at one size and nearly one brightness, as in Apple's:
-    // the credit is read, not skimmed past.
     val title = type.body(36f, Color.WHITE, bold = true)
     val artist = type.body(36f, 0xE6FFFFFF.toInt())
     val lines = if (showLogo) 3 else 2
-    // The credit's lines, centred as a block on the sleeve beside them.
     val lineH = 44f
     var baseline = thumbY + (STORY_THUMB - lineH * lines) / 2f + lineH - 10f
     canvas.drawText(ellipsised(card.song.title, title, room), textX, baseline, title)
@@ -269,27 +556,12 @@ private fun layoutStory(
     return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x, top + STORY_PAD))
 }
 
-/**
- * Draws the card at a moment of the song, the way the player's lyrics panel
- * draws the same lines at that moment.
- *
- * Not a lookalike: the arithmetic is the panel's own, read off the same
- * [LyricLine] — [LyricLine.revealedChars] for how far the sweep has got,
- * syllable by syllable; [LyricLine.wordLift] for the word rising as it is sung
- * and settling once it is past; [GrowingWord] for a held word swelling letter
- * by letter, with its bloom. The panel's distances become ratios of the type
- * size here, so they hold at whatever size the card's ladder landed on: the
- * 30dp feather, the 2dp rise and the 6dp glow, all against its 34sp headline.
- * The words not yet sung sit at the panel's [UNSUNG_ALPHA], and lines further
- * from the one being sung fade down its [LINE_FALLOFF] the same way.
- *
- * With no position — the still card — every line is drawn lit.
- *
- * Not thread-safe: it reuses its paints. One instance per thread that draws.
- */
+// ── Per-frame Painter (Scrolling Lyrics + Word Sweep + Live Glass HUD) ───────
+
 internal class LyricsCardPainter internal constructor(
     private val layout: CardLayout,
     private val lines: List<LyricsShareLine>,
+    private val trackDurationMs: Long = 0L,
 ) {
     val width: Int get() = layout.width
     val height: Int get() = layout.height
@@ -298,30 +570,223 @@ internal class LyricsCardPainter internal constructor(
     private val scratch = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val growth = CharGrowth()
 
-    /** Each line's place among the sung lines (gaps don't count), for the falloff. */
     private val rank = IntArray(lines.size).also { ranks ->
         var next = 0
         lines.forEachIndexed { index, line -> ranks[index] = if (line.isGap) -1 else next++ }
     }
 
-    /** The card at [positionMs] (track time; null for the still card), into [into] when given. */
-    fun render(positionMs: Long?, into: Bitmap? = null): Bitmap {
+    private val lineYBounds: Array<Pair<Float, Float>?> = Array(lines.size) { index ->
+        val matching = layout.rows.filter { it.row.line == index && !it.row.isGap }
+        if (matching.isEmpty()) null else matching.minOf { it.top } to matching.maxOf { it.bottom }
+    }
+
+    /** Renders the card at [positionMs] (track ms, or null for still PNG). */
+    fun render(
+        positionMs: Long?,
+        into: Bitmap? = null,
+        outputMs: Long? = null,
+        clipDurationMs: Long = 0L,
+        syntheticWindows: List<LineWindow>? = null,
+    ): Bitmap {
         val bitmap = into ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.TRANSPARENT)
-        drawOn(Canvas(bitmap), positionMs)
+        drawOn(Canvas(bitmap), positionMs, outputMs, clipDurationMs, syntheticWindows)
         return bitmap
     }
 
-    /** Draws the card onto [canvas] at the card's own pixel size. */
-    fun drawOn(canvas: Canvas, positionMs: Long?) {
+    /** Draws the card onto [canvas] at the card's pixel dimensions. */
+    fun drawOn(
+        canvas: Canvas,
+        positionMs: Long?,
+        outputMs: Long? = null,
+        clipDurationMs: Long = 0L,
+        syntheticWindows: List<LineWindow>? = null,
+    ) {
         canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
-        val active = positionMs?.let(::activeLine) ?: -1
-        for (placed in layout.rows) drawRow(canvas, placed, positionMs, active)
+
+        layout.glassVisuals?.let { hud ->
+            drawGlassHud(canvas, hud, positionMs, outputMs, clipDurationMs)
+        }
+
+        val active = when {
+            syntheticWindows != null && outputMs != null -> activeWindowLine(outputMs * 1000L, syntheticWindows)
+            positionMs != null -> activeLine(positionMs)
+            else -> -1
+        }
+
+        val viewport = layout.lyricViewport
+        if (viewport == null) {
+            for (placed in layout.rows) {
+                drawRow(canvas, placed, positionMs, active, outputMs, syntheticWindows)
+            }
+            return
+        }
+
+        // Compute smooth teleprompter scroll offset ("lyric berjalan") inside viewport.
+        val rows = layout.rows
+        val firstRow = rows.firstOrNull()
+        val lastRow = rows.lastOrNull()
+        val contentH = if (firstRow != null && lastRow != null) (lastRow.bottom - firstRow.top) else 0f
+        val scrollOffset = if (contentH <= viewport.height() || active < 0) {
+            (viewport.height() - contentH) / 2f
+        } else {
+            val targetCenterY = smoothTargetCenterY(active, positionMs, outputMs, syntheticWindows)
+            val viewCenterY = viewport.top + viewport.height() * 0.46f
+            val rawOffset = viewCenterY - targetCenterY
+            val minOffset = viewport.bottom - (lastRow?.bottom ?: viewport.bottom)
+            val maxOffset = 0f
+            rawOffset.coerceIn(minOf(minOffset, maxOffset), maxOffset)
+        }
+
+        val layerSave = canvas.saveLayer(viewport.left - 8f, viewport.top, viewport.right + 8f, viewport.bottom, null)
+        canvas.clipRect(viewport.left - 8f, viewport.top, viewport.right + 8f, viewport.bottom)
+        canvas.translate(0f, scrollOffset)
+        for (placed in rows) {
+            val shiftedTop = placed.top + scrollOffset
+            val shiftedBottom = placed.bottom + scrollOffset
+            if (shiftedBottom >= viewport.top - 40f && shiftedTop <= viewport.bottom + 40f) {
+                drawRow(canvas, placed, positionMs, active, outputMs, syntheticWindows)
+            }
+        }
+        canvas.translate(0f, -scrollOffset)
+
+        // Feather top & bottom viewport edges so incoming/outgoing lines dissolve smoothly.
+        if (contentH > viewport.height()) {
+            val edgeFade = minOf(44f, viewport.height() * 0.16f)
+            if (scrollOffset < -4f) {
+                fade.shader = LinearGradient(
+                    0f, viewport.top, 0f, viewport.top + edgeFade,
+                    Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(viewport.left - 8f, viewport.top, viewport.right + 8f, viewport.top + edgeFade, fade)
+            }
+            val bottomOverflow = (lastRow?.bottom ?: 0f) + scrollOffset - viewport.bottom
+            if (bottomOverflow > 4f) {
+                fade.shader = LinearGradient(
+                    0f, viewport.bottom - edgeFade, 0f, viewport.bottom,
+                    Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(viewport.left - 8f, viewport.bottom - edgeFade, viewport.right + 8f, viewport.bottom, fade)
+            }
+        }
+        canvas.restoreToCount(layerSave)
     }
 
-    /** The line being sung at [positionMs]: the last one to have started, or the first. */
+    private fun drawGlassHud(
+        canvas: Canvas,
+        hud: GlassVisualSpec,
+        positionMs: Long?,
+        outputMs: Long?,
+        clipDurationMs: Long,
+    ) {
+        // 1. Live animated 6-bar equalizer waveform matching Reference 2.
+        val barCount = 6
+        val barW = 5.5f
+        val barGap = 6.5f
+        val maxH = 34f
+        val minH = 10f
+        val staticHeights = floatArrayOf(0.45f, 0.85f, 0.62f, 0.96f, 0.54f, 0.72f)
+        val tSec = ((outputMs ?: positionMs ?: 0L) / 1000f)
+        barPaint.color = 0xCCFFFFFF.toInt()
+        for (i in 0 until barCount) {
+            val amp = if (positionMs == null && outputMs == null) {
+                staticHeights[i]
+            } else {
+                val wave = 0.5f + 0.5f * sin((tSec * (5.2f + i * 1.15f) + i * 1.1f).toDouble()).toFloat()
+                0.24f + 0.76f * wave
+            }
+            val h = minH + (maxH - minH) * amp
+            val bx = hud.eqLeft + i * (barW + barGap)
+            val by = hud.eqCenterY - h / 2f
+            canvas.drawRoundRect(RectF(bx, by, bx + barW, by + h), barW / 2f, barW / 2f, barPaint)
+        }
+
+        // 2. Live animated progress scrubber bar + elapsed/remaining timestamps.
+        val barWTotal = hud.barRight - hud.barLeft
+        val barH = 10f
+        val barRadius = barH / 2f
+        val displayElapsedMs: Long
+        val displayTotalMs: Long
+        val progress: Float
+
+        if (trackDurationMs > 0L && positionMs != null) {
+            displayElapsedMs = positionMs.coerceIn(0L, trackDurationMs)
+            displayTotalMs = trackDurationMs
+            progress = (displayElapsedMs.toFloat() / trackDurationMs).coerceIn(0.02f, 1f)
+        } else if (clipDurationMs > 0L && outputMs != null) {
+            displayElapsedMs = outputMs.coerceIn(0L, clipDurationMs)
+            displayTotalMs = clipDurationMs
+            progress = (displayElapsedMs.toFloat() / clipDurationMs).coerceIn(0.02f, 1f)
+        } else {
+            displayElapsedMs = 0L
+            displayTotalMs = trackDurationMs.coerceAtLeast(0L)
+            progress = 0.36f
+        }
+
+        // Track background.
+        barPaint.color = 0x3DFFFFFF
+        canvas.drawRoundRect(
+            RectF(hud.barLeft, hud.barTop, hud.barRight, hud.barTop + barH),
+            barRadius,
+            barRadius,
+            barPaint,
+        )
+        // Active fill.
+        val fillRight = (hud.barLeft + barWTotal * progress).coerceIn(hud.barLeft + barH, hud.barRight)
+        barPaint.color = 0xF0FFFFFF.toInt()
+        canvas.drawRoundRect(
+            RectF(hud.barLeft, hud.barTop, fillRight, hud.barTop + barH),
+            barRadius,
+            barRadius,
+            barPaint,
+        )
+
+        val elapsedStr = formatGlassClock(displayElapsedMs)
+        val rightStr = if (displayTotalMs > 0L) {
+            "-${formatGlassClock((displayTotalMs - displayElapsedMs).coerceAtLeast(0L))}"
+        } else {
+            ""
+        }
+        canvas.drawText(elapsedStr, hud.barLeft, hud.timeBaselineY, hud.timePaint)
+        if (rightStr.isNotEmpty()) {
+            canvas.drawText(rightStr, hud.barRight, hud.timeBaselineY, hud.timeRightPaint)
+        }
+    }
+
+    private fun smoothTargetCenterY(
+        active: Int,
+        positionMs: Long?,
+        outputMs: Long?,
+        syntheticWindows: List<LineWindow>?,
+    ): Float {
+        val currentBounds = lineYBounds.getOrNull(active) ?: return 0f
+        val currentCenter = (currentBounds.first + currentBounds.second) / 2f
+
+        // Find previous non-gap line for smooth transition glide.
+        val prevIndex = (active - 1 downTo 0).firstOrNull { lineYBounds.getOrNull(it) != null } ?: return currentCenter
+        val prevBounds = lineYBounds[prevIndex] ?: return currentCenter
+        val prevCenter = (prevBounds.first + prevBounds.second) / 2f
+
+        val elapsedIntoActiveMs = when {
+            syntheticWindows != null && outputMs != null -> {
+                val w = syntheticWindows.firstOrNull { it.line == active }
+                if (w != null) outputMs - (w.fromUs / 1000L) else SCROLL_GLIDE_MS
+            }
+            positionMs != null -> {
+                val start = lines[active].startMs ?: lines[active].timing?.timeMs ?: positionMs
+                positionMs - start
+            }
+            else -> SCROLL_GLIDE_MS
+        }
+        val t = (elapsedIntoActiveMs.toFloat() / SCROLL_GLIDE_MS).coerceIn(0f, 1f)
+        // Smooth cubic ease-out so each new line glides gently into center focus.
+        val eased = 1f - (1f - t) * (1f - t) * (1f - t)
+        return prevCenter + (currentCenter - prevCenter) * eased
+    }
+
     private fun activeLine(positionMs: Long): Int {
         var first = -1
         var last = -1
@@ -334,62 +799,125 @@ internal class LyricsCardPainter internal constructor(
         return if (last >= 0) last else first
     }
 
-    private fun drawRow(canvas: Canvas, placed: PlacedRow, positionMs: Long?, active: Int) {
+    private fun activeWindowLine(outputUs: Long, windows: List<LineWindow>): Int {
+        var first = -1
+        var last = -1
+        for (w in windows) {
+            if (first < 0) first = w.line
+            if (outputUs >= w.fromUs) last = w.line
+        }
+        return if (last >= 0) last else first
+    }
+
+    private fun drawRow(
+        canvas: Canvas,
+        placed: PlacedRow,
+        positionMs: Long?,
+        active: Int,
+        outputMs: Long?,
+        syntheticWindows: List<LineWindow>?,
+    ) {
         val row = placed.row
         val line = lines.getOrNull(row.line)
-        if (positionMs == null || row.isGap || line == null || active < 0) {
+        if ((positionMs == null && syntheticWindows == null) || row.isGap || line == null || active < 0) {
             canvas.drawText(row.text, placed.x, placed.baseline, row.paint)
             return
         }
-        val timing = line.timing
-        val distance = kotlin.math.abs(rank[row.line] - rank[active]).coerceAtMost(LINE_FALLOFF.lastIndex)
+        val distance = abs(rank[row.line] - rank[active]).coerceAtMost(LINE_FALLOFF.lastIndex)
         val alpha = row.paint.alpha * LINE_FALLOFF[distance]
+
+        // Synthetic teleprompter progress for unsynced lyrics ("lyric berjalan").
+        if (syntheticWindows != null && outputMs != null) {
+            val w = syntheticWindows.firstOrNull { it.line == row.line }
+            val outputUs = outputMs * 1000L
+            if (w == null) {
+                scratch.set(row.paint)
+                scratch.alpha = (alpha * UNSUNG_ALPHA).roundToInt()
+                canvas.drawText(row.text, placed.x, placed.baseline, scratch)
+                return
+            }
+            val sung = outputUs >= w.toUs
+            val dim = if (sung) 0.92f else UNSUNG_ALPHA
+            scratch.set(row.paint)
+            scratch.alpha = (alpha * dim).roundToInt()
+            canvas.drawText(row.text, placed.x, placed.baseline, scratch)
+
+            if (outputUs < w.fromUs || sung) return
+            val lineFrac = ((outputUs - w.fromUs).toFloat() / (w.toUs - w.fromUs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+            val lineTotalChars = line.text.length.coerceAtLeast(1)
+            val charTarget = if (row.isSub) {
+                lineFrac * (line.subText?.length ?: 0)
+            } else {
+                lineFrac * lineTotalChars
+            }
+            val revealed = (charTarget - row.start).coerceIn(0f, row.text.length.toFloat())
+            if (revealed <= 0f) return
+            scratch.alpha = alpha.roundToInt()
+            if (revealed >= row.text.length || row.rtl) {
+                canvas.drawText(row.text, placed.x, placed.baseline, scratch)
+                return
+            }
+            val size = row.paint.textSize
+            val edge = placed.x + sweepX(row, revealed, emptyList())
+            val feather = minOf(size * FEATHER_RATIO, edge - placed.x)
+            val top = placed.baseline + row.paint.ascent() - size * HEADROOM_RATIO
+            val bottom = placed.baseline + row.paint.descent() + size * 0.1f
+            val save = canvas.saveLayer(0f, top, layout.width.toFloat(), bottom, null)
+            canvas.clipRect(0f, top, edge + feather, bottom)
+            canvas.drawText(row.text, placed.x, placed.baseline, scratch)
+            if (feather > 0.5f) {
+                fade.shader = LinearGradient(
+                    edge, 0f, edge + feather, 0f,
+                    Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, top, layout.width.toFloat(), bottom, fade)
+            }
+            canvas.restoreToCount(save)
+            return
+        }
+
+        val posMs = positionMs ?: return
+        val timing = line.timing
         val start = line.startMs ?: timing?.timeMs ?: 0L
         val swept = timing != null && timing.isWordSynced && !row.rtl
 
         if (!swept) {
-            // No word timings (or a script the sweep can't follow): the line
-            // lights whole the moment it starts, as the panel's does.
-            val lit = if (positionMs >= start) 1f else UNSUNG_ALPHA
+            val lit = if (posMs >= start) 1f else UNSUNG_ALPHA
             scratch.set(row.paint)
             scratch.alpha = (alpha * lit).roundToInt()
             canvas.drawText(row.text, placed.x, placed.baseline, scratch)
             return
         }
         timing!!
-        // How far the sweep has got, in this row's own characters.
         val revealedInLine = if (row.isSub) {
             val lead = timing.text.length.coerceAtLeast(1)
-            (timing.revealedChars(positionMs) / lead).coerceIn(0f, 1f) * (line.subText?.length ?: 0)
+            (timing.revealedChars(posMs) / lead).coerceIn(0f, 1f) * (line.subText?.length ?: 0)
         } else {
-            timing.revealedChars(positionMs)
+            timing.revealedChars(posMs)
         }
         val revealed = (revealedInLine - row.start).coerceIn(0f, row.text.length.toFloat())
-        val sung = positionMs >= timing.endMs
+        val sung = posMs >= timing.endMs
         val dim = if (sung) 1f else UNSUNG_ALPHA
         val lifts = !row.isSub
 
-        // The unsung copy underneath, then the lit one over it up to the sweep.
         scratch.set(row.paint)
         scratch.alpha = (alpha * dim).roundToInt()
-        drawPieces(canvas, placed, scratch, positionMs, timing, lifts, bloom = false)
+        drawPieces(canvas, placed, scratch, posMs, timing, lifts, bloom = false)
         if (revealed <= 0f || (sung && revealed >= row.text.length)) return
 
         scratch.alpha = alpha.roundToInt()
         if (revealed >= row.text.length) {
-            drawPieces(canvas, placed, scratch, positionMs, timing, lifts, bloom = true)
+            drawPieces(canvas, placed, scratch, posMs, timing, lifts, bloom = true)
             return
         }
         val size = row.paint.textSize
         val edge = placed.x + sweepX(row, revealed, if (row.isSub) emptyList() else timing.sweepSpans)
-        // The feather runs ahead of the sweep, into what is still to come, and
-        // grows in over the first stretch of each row — the panel's own wipe.
         val feather = minOf(size * FEATHER_RATIO, edge - placed.x)
         val top = placed.baseline + row.paint.ascent() - size * HEADROOM_RATIO
         val bottom = placed.baseline + row.paint.descent() + size * 0.1f
         val save = canvas.saveLayer(0f, top, layout.width.toFloat(), bottom, null)
         canvas.clipRect(0f, top, edge + feather, bottom)
-        drawPieces(canvas, placed, scratch, positionMs, timing, lifts, bloom = true)
+        drawPieces(canvas, placed, scratch, posMs, timing, lifts, bloom = true)
         if (feather > 0.5f) {
             fade.shader = LinearGradient(
                 edge, 0f, edge + feather, 0f,
@@ -400,10 +928,6 @@ internal class LyricsCardPainter internal constructor(
         canvas.restoreToCount(save)
     }
 
-    /**
-     * The row's text with each word at its lift, and a held word letter by
-     * letter at its swell — with, when [bloom], the glow its letters give off.
-     */
     private fun drawPieces(
         canvas: Canvas,
         placed: PlacedRow,
@@ -461,19 +985,16 @@ internal class LyricsCardPainter internal constructor(
         run(cursor, text.length, 0f)
     }
 
-    /** Where [chars] characters into [row] falls, from the row's left edge. */
     private fun sweepX(row: Row, chars: Float, spans: List<IntRange>): Float {
         val text = row.text
         val paint = row.paint
         val at = row.start + chars
-        // Within a timed piece the edge crosses its width at a steady pace.
         val piece = spans.firstOrNull { at >= it.first && at < it.last + 1 }
         if (piece != null && piece.first >= row.start && piece.last + 1 <= row.start + text.length) {
             val from = paint.measureText(text, 0, piece.first - row.start)
             val to = paint.measureText(text, 0, piece.last + 1 - row.start)
             return from + (to - from) * (at - piece.first) / (piece.last + 1 - piece.first)
         }
-        // A space between words, or a piece broken over a wrap: letter by letter.
         val k = chars.toInt().coerceIn(0, text.length)
         val here = paint.measureText(text, 0, k)
         val next = paint.measureText(text, 0, (k + 1).coerceAtMost(text.length))
@@ -481,26 +1002,340 @@ internal class LyricsCardPainter internal constructor(
     }
 }
 
+// ── Backdrop Rendering & Color Extraction ────────────────────────────────────
+
 /**
- * The player's backdrop alone, [height] tall at the card's width: what the
- * share video sits on when it has no animated cover to play under the words.
+ * Renders the still backdrop for [LyricsShareVideo] when no looping Canvas clip is used.
  */
-internal fun renderLyricsShareBackdrop(card: LyricsShareRequest, height: Int): Bitmap {
+internal suspend fun renderLyricsShareBackdrop(
+    context: Context,
+    card: LyricsShareRequest,
+    height: Int,
+    blurredCoverBackdrop: Boolean = true,
+): Bitmap = withContext(Dispatchers.Default) {
+    val cover = if (blurredCoverBackdrop) card.artworkUrl?.let { loadBitmap(context, it) } else null
     val bitmap = Bitmap.createBitmap(CARD_W, height, Bitmap.Config.ARGB_8888)
-    drawPlayerBackdrop(Canvas(bitmap), card.backdrop, height.toFloat())
-    return bitmap
+    drawShareBackdrop(Canvas(bitmap), card, cover, height.toFloat(), blurredCoverBackdrop)
+    bitmap
+}
+
+private fun drawShareBackdrop(
+    canvas: Canvas,
+    card: LyricsShareRequest,
+    cover: Bitmap?,
+    height: Float,
+    blurredCoverBackdrop: Boolean,
+): Bitmap? {
+    if (blurredCoverBackdrop && cover != null) {
+        return drawBlurredCoverBackdrop(canvas, cover, height)
+    }
+    drawPlayerBackdrop(canvas, card.backdrop, height)
+    return null
 }
 
 /**
- * The player's own backdrop — the one the lyrics were picked over — cropped to
- * fill the card from its middle, so the card is in the colours the player was.
- * Black where none was recorded (a full-screen Canvas video draws nothing a
- * layer can keep).
+ * High-radius software Gaussian-look blur of [cover] across `CARD_W × height`,
+ * matching the soft translucent depth of Reference 2.
  */
+private fun drawBlurredCoverBackdrop(canvas: Canvas, cover: Bitmap, height: Float): Bitmap {
+    val smallW = 160
+    val smallH = (smallW * height / CARD_W).roundToInt().coerceIn(120, 320)
+    val work = Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888)
+    val workCanvas = Canvas(work)
+    val src = if (cover.config == Bitmap.Config.HARDWARE) {
+        cover.copy(Bitmap.Config.ARGB_8888, false) ?: cover
+    } else {
+        cover
+    }
+    val scale = maxOf(smallW / src.width.toFloat(), smallH / src.height.toFloat())
+    val sw = src.width * scale
+    val sh = src.height * scale
+    val dstSmall = RectF((smallW - sw) / 2f, (smallH - sh) / 2f, (smallW + sw) / 2f, (smallH + sh) / 2f)
+    workCanvas.drawBitmap(src, null, dstSmall, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+
+    stackBlur(work, radius = 22)
+
+    val full = Bitmap.createBitmap(CARD_W, height.roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    val fullCanvas = Canvas(full)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    fullCanvas.drawBitmap(work, null, RectF(0f, 0f, CARD_W.toFloat(), height), paint)
+    // Atmospheric dark veil + soft vignette so frosted cards & white type read crisply.
+    val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            CARD_W / 2f,
+            height * 0.44f,
+            maxOf(CARD_W.toFloat(), height) * 0.72f,
+            intArrayOf(0x30000000, 0x6A000000),
+            floatArrayOf(0.15f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    fullCanvas.drawRect(0f, 0f, CARD_W.toFloat(), height, scrim)
+    canvas.drawBitmap(full, 0f, 0f, paint)
+    return full
+}
+
+/** Fast in-place StackBlur on a small ARGB_8888 bitmap (API 26+ safe, zero dependencies). */
+private fun stackBlur(bitmap: Bitmap, radius: Int) {
+    val r = radius.coerceIn(1, 40)
+    val w = bitmap.width
+    val h = bitmap.height
+    val pix = IntArray(w * h)
+    bitmap.getPixels(pix, 0, w, 0, 0, w, h)
+
+    val wm = w - 1
+    val hm = h - 1
+    val wh = w * h
+    val div = r + r + 1
+    val rArr = IntArray(wh)
+    val gArr = IntArray(wh)
+    val bArr = IntArray(wh)
+    val vmin = IntArray(maxOf(w, h))
+    var divsum = (div + 1) shr 1
+    divsum *= divsum
+    val dv = IntArray(256 * divsum)
+    for (i in 0 until 256 * divsum) dv[i] = i / divsum
+
+    var yw = 0
+    var yi = 0
+    val stack = Array(div) { IntArray(3) }
+    val r1 = r + 1
+
+    for (y in 0 until h) {
+        var rinsum = 0
+        var ginsum = 0
+        var binsum = 0
+        var routsum = 0
+        var goutsum = 0
+        var boutsum = 0
+        var rsum = 0
+        var gsum = 0
+        var bsum = 0
+        for (i in -r..r) {
+            val p = pix[yi + minOf(wm, maxOf(i, 0))]
+            val sir = stack[i + r]
+            sir[0] = (p and 0xff0000) shr 16
+            sir[1] = (p and 0x00ff00) shr 8
+            sir[2] = p and 0x0000ff
+            val rbs = r1 - abs(i)
+            rsum += sir[0] * rbs
+            gsum += sir[1] * rbs
+            bsum += sir[2] * rbs
+            if (i > 0) {
+                rinsum += sir[0]
+                ginsum += sir[1]
+                binsum += sir[2]
+            } else {
+                routsum += sir[0]
+                goutsum += sir[1]
+                boutsum += sir[2]
+            }
+        }
+        var stackpointer = r
+        for (x in 0 until w) {
+            rArr[yi] = dv[rsum]
+            gArr[yi] = dv[gsum]
+            bArr[yi] = dv[bsum]
+            rsum -= routsum
+            gsum -= goutsum
+            bsum -= boutsum
+            val stackstart = stackpointer - r + div
+            var sir = stack[stackstart % div]
+            routsum -= sir[0]
+            goutsum -= sir[1]
+            boutsum -= sir[2]
+            if (y == 0) vmin[x] = minOf(x + r + 1, wm)
+            val p = pix[yw + vmin[x]]
+            sir[0] = (p and 0xff0000) shr 16
+            sir[1] = (p and 0x00ff00) shr 8
+            sir[2] = p and 0x0000ff
+            rinsum += sir[0]
+            ginsum += sir[1]
+            binsum += sir[2]
+            rsum += rinsum
+            gsum += ginsum
+            bsum += binsum
+            stackpointer = (stackpointer + 1) % div
+            sir = stack[stackpointer % div]
+            routsum += sir[0]
+            goutsum += sir[1]
+            boutsum += sir[2]
+            rinsum -= sir[0]
+            ginsum -= sir[1]
+            binsum -= sir[2]
+            yi++
+        }
+        yw += w
+    }
+
+    for (x in 0 until w) {
+        var rinsum = 0
+        var ginsum = 0
+        var binsum = 0
+        var routsum = 0
+        var goutsum = 0
+        var boutsum = 0
+        var rsum = 0
+        var gsum = 0
+        var bsum = 0
+        var yp = -r * w
+        for (i in -r..r) {
+            yi = maxOf(0, yp) + x
+            val sir = stack[i + r]
+            sir[0] = rArr[yi]
+            sir[1] = gArr[yi]
+            sir[2] = bArr[yi]
+            val rbs = r1 - abs(i)
+            rsum += rArr[yi] * rbs
+            gsum += gArr[yi] * rbs
+            bsum += bArr[yi] * rbs
+            if (i > 0) {
+                rinsum += sir[0]
+                ginsum += sir[1]
+                binsum += sir[2]
+            } else {
+                routsum += sir[0]
+                goutsum += sir[1]
+                boutsum += sir[2]
+            }
+            if (i < hm) yp += w
+        }
+        yi = x
+        var stackpointer = r
+        for (y in 0 until h) {
+            pix[yi] = 0xFF000000.toInt() or (dv[rsum] shl 16) or (dv[gsum] shl 8) or dv[bsum]
+            rsum -= routsum
+            gsum -= goutsum
+            bsum -= boutsum
+            val stackstart = stackpointer - r + div
+            var sir = stack[stackstart % div]
+            routsum -= sir[0]
+            goutsum -= sir[1]
+            boutsum -= sir[2]
+            if (x == 0) vmin[y] = minOf(y + r1, hm) * w
+            val p = x + vmin[y]
+            sir[0] = rArr[p]
+            sir[1] = gArr[p]
+            sir[2] = bArr[p]
+            rinsum += sir[0]
+            ginsum += sir[1]
+            binsum += sir[2]
+            rsum += rinsum
+            gsum += ginsum
+            bsum += binsum
+            stackpointer = (stackpointer + 1) % div
+            sir = stack[stackpointer % div]
+            routsum += sir[0]
+            goutsum += sir[1]
+            boutsum += sir[2]
+            rinsum -= sir[0]
+            ginsum -= sir[1]
+            binsum -= sir[2]
+            yi += w
+        }
+    }
+    bitmap.setPixels(pix, 0, w, 0, 0, w, h)
+}
+
+/**
+ * Picks a rich, readable dark surface color from [cover] for the Spotify-style
+ * Classic card, falling back to Spotify charcoal `#191919` for monochrome covers.
+ */
+private fun extractCardSurfaceColor(cover: Bitmap?): Int {
+    if (cover == null) return DEFAULT_CLASSIC_SURFACE
+    val src = if (cover.config == Bitmap.Config.HARDWARE) {
+        cover.copy(Bitmap.Config.ARGB_8888, false) ?: return DEFAULT_CLASSIC_SURFACE
+    } else {
+        cover
+    }
+    val palette = runCatching { Palette.from(src).generate() }.getOrNull() ?: return DEFAULT_CLASSIC_SURFACE
+    val swatch = palette.darkVibrantSwatch
+        ?: palette.darkMutedSwatch
+        ?: palette.vibrantSwatch
+        ?: palette.mutedSwatch
+        ?: palette.dominantSwatch
+        ?: return DEFAULT_CLASSIC_SURFACE
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(swatch.rgb, hsl)
+    if (hsl[1] < 0.14f) return DEFAULT_CLASSIC_SURFACE
+    hsl[1] = hsl[1].coerceAtMost(0.58f)
+    hsl[2] = hsl[2].coerceIn(0.14f, 0.26f)
+    return ColorUtils.HSLToColor(hsl)
+}
+
+private fun drawRoundedCover(
+    canvas: Canvas,
+    cover: Bitmap?,
+    fallback: String,
+    x: Float,
+    y: Float,
+    size: Float,
+    radius: Float,
+) {
+    val bounds = RectF(x, y, x + size, y + size)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    if (cover != null) {
+        val scale = size / minOf(cover.width, cover.height).toFloat()
+        val matrix = android.graphics.Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(
+                x - (cover.width * scale - size) / 2f,
+                y - (cover.height * scale - size) / 2f,
+            )
+        }
+        paint.shader = android.graphics.BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            .apply { setLocalMatrix(matrix) }
+        canvas.drawRoundRect(bounds, radius, radius, paint)
+        paint.shader = null
+    } else {
+        val hue = (fallback.hashCode().toFloat() % 360f + 360f) % 360f
+        paint.color = ColorUtils.HSLToColor(floatArrayOf(hue, 0.55f, 0.45f))
+        canvas.drawRoundRect(bounds, radius, radius, paint)
+    }
+}
+
+private fun drawGlassBrandPill(
+    canvas: Canvas,
+    context: Context,
+    type: Fonts,
+    centerX: Float,
+    centerY: Float,
+) {
+    val labelPaint = type.body(26f, 0xE6FFFFFF.toInt(), bold = true)
+    val textW = labelPaint.measureText(BRAND)
+    val mark = runCatching { ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null) }.getOrNull()
+    val markH = 22f
+    val markW = if (mark != null) markH * mark.intrinsicWidth / mark.intrinsicHeight.coerceAtLeast(1) else 0f
+    val gap = if (mark != null) 10f else 0f
+    val padX = 28f
+    val pillW = padX * 2f + markW + gap + textW
+    val pillH = 52f
+    val pill = RectF(centerX - pillW / 2f, centerY - pillH / 2f, centerX + pillW / 2f, centerY + pillH / 2f)
+
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
+    val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        color = 0x45FFFFFF
+    }
+    canvas.drawRoundRect(pill, pillH / 2f, pillH / 2f, fill)
+    canvas.drawRoundRect(pill, pillH / 2f, pillH / 2f, rim)
+
+    var drawX = pill.left + padX
+    val baseline = centerY - (labelPaint.ascent() + labelPaint.descent()) / 2f
+    if (mark != null) {
+        val markTop = centerY - markH / 2f
+        mark.setTint(0xE6FFFFFF.toInt())
+        mark.setBounds(drawX.roundToInt(), markTop.roundToInt(), (drawX + markW).roundToInt(), (markTop + markH).roundToInt())
+        mark.draw(canvas)
+        drawX += markW + gap
+    }
+    canvas.drawText(BRAND, drawX, baseline, labelPaint)
+}
+
 private fun drawPlayerBackdrop(canvas: Canvas, backdrop: ImageBitmap?, height: Float) {
     canvas.drawColor(Color.BLACK)
     val source = backdrop?.asAndroidBitmap() ?: return
-    // A software canvas can't draw a hardware bitmap, which is what a layer gives.
     val image = if (source.config == Bitmap.Config.HARDWARE) {
         source.copy(Bitmap.Config.ARGB_8888, false) ?: return
     } else {
@@ -513,6 +1348,18 @@ private fun drawPlayerBackdrop(canvas: Canvas, backdrop: ImageBitmap?, height: F
     canvas.drawBitmap(image, null, dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
 }
 
+private fun formatGlassClock(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hours > 0L) {
+        String.format(Locale.ROOT, "%d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(Locale.ROOT, "%d:%02d", mins, secs)
+    }
+}
+
 // ── Fitting ────────────────────────────────────────────────────────────────
 
 internal class Row internal constructor(
@@ -520,35 +1367,19 @@ internal class Row internal constructor(
     val paint: Paint,
     val height: Float,
     val gapBefore: Float,
-    /** Drawn centred rather than off the left edge — the gap marker. */
     val centered: Boolean = false,
     val isGap: Boolean = false,
-    /** Which of the request's lines this row belongs to. */
     val line: Int = -1,
-    /** Where the row starts in its line's text (or in its sub-line's, for [isSub]). */
     val start: Int = 0,
-    /** The translation or romanization under the line, rather than the line itself. */
     val isSub: Boolean = false,
-    /** Right-to-left text, which lights whole rather than sweeping. */
     val rtl: Boolean = false,
 )
 
-/** The rows at one size, with everything needed to place them. */
 private class Plan(val rows: List<Row>, val ascent: Float) {
-    /** Distance from the top of the first line to the bottom of the last. */
     val content: Float
         get() = ascent + rows.fold(0f) { total, row -> total + row.gapBefore + row.height }
 }
 
-/**
- * The largest size on [FIT_LADDER] whose rows still fit in [room], or the
- * bottom rung when none of them do.
- *
- * The bottom rung is a floor rather than a last resort: under it the type stops
- * being worth sharing, so the frame grows to hold the words instead of the
- * words shrinking to hold the frame. That the player budgets characters at the
- * pick is what keeps this branch from ever being reached in practice.
- */
 private fun fittestPlan(
     type: Fonts,
     lines: List<LyricsShareLine>,
@@ -563,16 +1394,6 @@ private fun fittestPlan(
     return planAt(type, lines, ladder.last(), width)
 }
 
-/**
- * The rows at one [size], set in the face the lyrics panel draws with.
- *
- * SF Pro Display Heavy with the panel's tight tracking and its line advance,
- * carried over as the same ratios the panel's 34sp headline uses — so the card
- * reads as a still of that panel rather than as a different app quoting it.
- * Compose's tracking is absolute and `Paint`'s is a fraction of the size, hence
- * the divisions: -0.7 over 34 for the words, -0.7 over 20 for the smaller line
- * the panel hangs underneath them.
- */
 private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width: Float): Plan {
     val primary = type.heading(size, Color.WHITE).apply { letterSpacing = TRACKING }
     val subSize = (size * SUB_RATIO).coerceAtLeast(SUB_FLOOR)
@@ -581,11 +1402,6 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
     val rows = mutableListOf<Row>()
     lines.forEachIndexed { index, line ->
         if (line.isGap) {
-            // The skipped lines, as "(...)" — the conventional editorial mark
-            // for an omission. Hung off the left edge with the words, smaller
-            // and a dim grey. Keep its row compact so the marker follows the
-            // preceding lyric closely; the regular gap on the next lyric line
-            // provides the separation below it.
             val marker = type.body(size * 0.65f, 0x66FFFFFF.toInt())
             val markerHeight = marker.descent() - marker.ascent()
             rows += Row("(...)", marker, markerHeight, 0f, isGap = true, line = index)
@@ -593,9 +1409,6 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
         }
         var firstOfLine = true
         fun add(text: String, paint: Paint, height: Float, start: Int, isSub: Boolean, rtl: Boolean) {
-            // One verse line is one paragraph: its first row carries the space
-            // above it and its wraps sit tight underneath, so a phrase reads as
-            // a block rather than as a list of separate sentences.
             val gap = when {
                 rows.isEmpty() -> 0f
                 firstOfLine && index > 0 -> size * 0.55f
@@ -604,8 +1417,6 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
             rows += Row(text, paint, height, gap, line = index, start = start, isSub = isSub, rtl = rtl)
             firstOfLine = false
         }
-        // Each row remembers where it starts in its line, so the sweep — which
-        // counts characters of the whole line — can be found within it.
         fun rows(source: String, paint: Paint, height: Float, isSub: Boolean) {
             val rtl = isRtl(source)
             var cursor = 0
@@ -624,17 +1435,6 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
     return Plan(rows, -primary.ascent())
 }
 
-// ── Text ───────────────────────────────────────────────────────────────────
-
-/**
- * Greedy wrap at [width], breaking wherever the line has to.
- *
- * Not a plain word-wrap: Japanese, Chinese and Korean lyrics carry no spaces at
- * all, and a wrapper that only split on spaces would hand the whole verse to
- * `drawText` and let it run off the card. `breakText` finds the character that
- * fits, and only then is the break walked back to a space — so scripts that keep
- * their words apart lose nothing, and scripts that don't still get several lines.
- */
 private fun wrap(text: String, paint: Paint, width: Float): List<String> {
     val source = text.trim()
     if (source.isEmpty()) return listOf("")
@@ -647,9 +1447,6 @@ private fun wrap(text: String, paint: Paint, width: Float): List<String> {
             out += rest
             break
         }
-        // Walk back to the last space inside the fit, but only when something
-        // still has to follow it — otherwise the fit is the whole string and
-        // cutting at the space would drop the final word.
         val space = rest.lastIndexOf(' ', fit - 1)
         val take = if (space > 0 && fit < rest.length) space else fit
         if (take <= 0) {
@@ -665,103 +1462,62 @@ private fun wrap(text: String, paint: Paint, width: Float): List<String> {
 // ── Card geometry ──────────────────────────────────────────────────────────
 
 private const val CARD_W = 1080
-
-/**
- * 9:16 — a ceiling on the height, not the height itself. The card is grown to
- * its passage and only ever comes out this tall when the passage demands it.
- */
 private const val MAX_CARD_H = 1920f
-
 private const val CARD_MARGIN = 72f
 private const val CARD_CONTENT_W = CARD_W - CARD_MARGIN * 2
-
 private const val LOGO_GAP = 20f
 private const val BRAND = "Musify"
-
-/** Baseline of the mark at the top right, and just under it where the gap starts. */
 private const val HEADER_BASELINE = 132f
 private const val HEADER_BOTTOM = 170f
-
-/** Air kept between the fixed furniture and the passage, both ends alike. */
 private const val GAP_ABOVE_BODY = 20f
 private const val GAP_BELOW_BODY = 20f
-
-/** The sleeve square in the footer, and the air kept under it. */
 private const val FOOTER_THUMB = 160f
 private const val FOOTER_PAD = 96f
-
-/** Smallest the translation line is allowed to get before it stops being legible. */
 private const val SUB_FLOOR = 24f
 
-// ── The panel's animation, as ratios of the type size ──────────────────────
-// PlayerLyrics' own numbers, divided by the 34sp its headline is set at.
+// Glass Player constants (Reference 2 proportions)
+private const val GLASS_COMPACT_H = 1260f
+private const val GLASS_PANEL_W = 824f
+private const val GLASS_PAD = 54f
+private const val GLASS_RADIUS = 56f
+private const val GLASS_ART_STORY = 510f
+private const val GLASS_ART_COMPACT = 390f
+private const val GLASS_ART_RADIUS = 30f
+private const val GLASS_LYRIC_VIEWPORT_STORY = 380f
+private const val GLASS_LYRIC_VIEWPORT_COMPACT = 340f
+private val GLASS_LADDER = floatArrayOf(50f, 46f, 42f, 38f, 34f)
 
-/** The words not yet sung: the panel's UNSUNG_ALPHA. */
+// Classic Card constants (Reference 1 proportions)
+private const val CLASSIC_STORY_W = 870f
+private const val DEFAULT_CLASSIC_SURFACE = 0xFF191919.toInt()
+private val CLASSIC_LADDER = floatArrayOf(68f, 62f, 56f, 50f, 44f, 38f)
+
+// Animation ratios matching PlayerLyrics
 private const val UNSUNG_ALPHA = 0.45f
-
-/** Lines further from the one being sung: the panel's LINE_FALLOFF_ALPHA. */
 private val LINE_FALLOFF = floatArrayOf(1f, 0.8f, 0.7f, 0.58f, 0.46f)
-
-/** The sweep's soft leading edge: WIPE_FEATHER, 30dp. */
 private const val FEATHER_RATIO = 30f / 34f
-
-/** A sung word's lift: WORD_RISE, 2dp. */
 private const val RISE_RATIO = 2f / 34f
-
-/** Room above a row for a lifted, swelling letter: GROW_HEADROOM rises and the swell. */
 private const val HEADROOM_RATIO = 0.35f
-
-/** The bloom behind a held letter: GLOW_RADIUS, 6dp. */
 private const val GLOW_RATIO = 6f / 34f
+private const val SCROLL_GLIDE_MS = 380f
 
 private fun isRtl(text: String): Boolean =
     !java.text.Bidi(text, java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight()
 
-/** Small visual correction so the omission marker sits below the line above. */
 private const val GAP_MARKER_OFFSET = 0.18f
-
-/**
- * The sizes tried, largest first.
- *
- * A ladder rather than a search: a dozen candidates is nothing to lay out, and
- * stepping by a visible amount keeps two cards with adjacent line counts from
- * coming out nearly the same size and reading as a mistake.
- *
- * The last rung doubles as the floor — see [fittestPlan] for why the frame is
- * what gives way under it rather than the type.
- */
 private val FIT_LADDER = floatArrayOf(96f, 88f, 80f, 72f, 64f, 56f, 50f, 44f, 38f, 32f)
 
-// ── The story ──────────────────────────────────────────────────────────────
-
-/** The card in the middle of the story: about 70% of the frame's width. */
 private const val STORY_PANEL_W = 760f
-
-/** Tallest it grows, clear of a story app's header and reply bar. */
 private const val STORY_PANEL_MAX_H = 1280f
 private const val STORY_PAD = 52f
 private const val STORY_RADIUS = 44f
 private const val STORY_THUMB = 128f
-/** Air above and below the sleeve inside the song's band. */
 private const val STORY_BAND_PAD = 40f
-
-/** Smaller than the card's: the story is a quote in a frame, not a poster of it. */
 private val STORY_LADDER = floatArrayOf(60f, 56f, 52f, 48f, 44f, 40f, 36f, 32f)
 
-// ── The panel's type, as ratios ────────────────────────────────────────────
-// Every number here is one the lyrics panel uses, divided by the size it uses
-// it at so it holds at whatever size the ladder lands on.
-
-/** Tracking of the panel's headline: -0.7sp against its 34sp. */
 private const val TRACKING = -0.7f / 34f
-
-/** The same -0.7sp, against the 20sp it sets the line underneath in. */
 private const val SUB_TRACKING = -0.7f / 20f
-
-/** Line advance: 41sp over 34sp for the words, 25sp over 20sp for the sub. */
 private const val LEAD = 41f / 34f
 private const val SUB_LEAD = 25f / 20f
-
-/** The sub-line against the words above it, and the white it is drawn in. */
 private const val SUB_RATIO = 20f / 34f
 private val SUB_COLOR = 0xD9FFFFFF.toInt()

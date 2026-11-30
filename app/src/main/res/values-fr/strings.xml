@@ -1484,4 +1484,12 @@
     <string name="quick_preview_duck_volume_setting">Atténuation de l’arrière-plan</string>
     <string name="quick_preview_duck_volume_subtitle">Volume conservé pour le titre en cours pendant un aperçu</string>
     <string name="quick_preview_duck_mute">Muet</string>
+    <string name="share_lyrics_video">Partager la vidéo des paroles</string>
+    <string name="lyrics_share_style_glass">Verre</string>
+    <string name="lyrics_share_style_classic">Classique</string>
+    <string name="lyrics_share_style_quote">Citation</string>
+    <string name="lyrics_share_cover_blur">Pochette floutée</string>
+    <string name="lyrics_share_mute_preview">Couper le son de l’aperçu</string>
+    <string name="lyrics_share_unmute_preview">Activer le son de l’aperçu</string>
+    <string name="lyrics_share_exported_silent">Le flux audio était indisponible ; le clip a été exporté sans son.</string>
 </resources>

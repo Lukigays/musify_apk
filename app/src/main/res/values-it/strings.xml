@@ -1484,4 +1484,12 @@
     <string name="quick_preview_duck_volume_setting">Attenuazione sottofondo</string>
     <string name="quick_preview_duck_volume_subtitle">Volume mantenuto per il brano in corso durante l’anteprima</string>
     <string name="quick_preview_duck_mute">Muto</string>
+    <string name="share_lyrics_video">Condividi video testo</string>
+    <string name="lyrics_share_style_glass">Vetro</string>
+    <string name="lyrics_share_style_classic">Classico</string>
+    <string name="lyrics_share_style_quote">Citazione</string>
+    <string name="lyrics_share_cover_blur">Copertina sfocata</string>
+    <string name="lyrics_share_mute_preview">Disattiva audio anteprima</string>
+    <string name="lyrics_share_unmute_preview">Attiva audio anteprima</string>
+    <string name="lyrics_share_exported_silent">Il flusso audio non era disponibile, quindi la clip è stata esportata senza audio.</string>
 </resources>

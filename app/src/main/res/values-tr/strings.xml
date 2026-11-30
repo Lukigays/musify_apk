@@ -1483,4 +1483,12 @@
     <string name="quick_preview_duck_volume_setting">Arka plan kısma düzeyi</string>
     <string name="quick_preview_duck_volume_subtitle">Önizleme sırasında çalan parçanın korunacak ses seviyesi</string>
     <string name="quick_preview_duck_mute">Sessiz</string>
+    <string name="share_lyrics_video">Şarkı sözü videosu paylaş</string>
+    <string name="lyrics_share_style_glass">Cam</string>
+    <string name="lyrics_share_style_classic">Klasik</string>
+    <string name="lyrics_share_style_quote">Alıntı</string>
+    <string name="lyrics_share_cover_blur">Bulanık kapak</string>
+    <string name="lyrics_share_mute_preview">Önizlemeyi sessize al</string>
+    <string name="lyrics_share_unmute_preview">Önizleme sesini aç</string>
+    <string name="lyrics_share_exported_silent">Ses akışı kullanılamadığı için klip sessiz dışa aktarıldı.</string>
 </resources>

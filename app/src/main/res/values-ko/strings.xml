@@ -1496,4 +1496,12 @@
     <string name="quick_preview_duck_volume_setting">배경 음량 줄임 수준</string>
     <string name="quick_preview_duck_volume_subtitle">미리듣기 중 현재 곡이 유지할 음량 비율</string>
     <string name="quick_preview_duck_mute">음소거</string>
+    <string name="share_lyrics_video">가사 영상 공유</string>
+    <string name="lyrics_share_style_glass">글래스</string>
+    <string name="lyrics_share_style_classic">클래식</string>
+    <string name="lyrics_share_style_quote">인용</string>
+    <string name="lyrics_share_cover_blur">흐린 커버</string>
+    <string name="lyrics_share_mute_preview">미리보기 음소거</string>
+    <string name="lyrics_share_unmute_preview">미리보기 음소거 해제</string>
+    <string name="lyrics_share_exported_silent">오디오 스트림을 사용할 수 없어 소리 없이 내보냈습니다.</string>
 </resources>

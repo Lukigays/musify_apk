@@ -1522,4 +1522,12 @@
     <string name="quick_preview_duck_volume_setting">Poziom ściszenia tła</string>
     <string name="quick_preview_duck_volume_subtitle">Głośność bieżącego utworu podczas odsłuchu podglądu</string>
     <string name="quick_preview_duck_mute">Wycisz</string>
+    <string name="share_lyrics_video">Udostępnij wideo z tekstem</string>
+    <string name="lyrics_share_style_glass">Szkło</string>
+    <string name="lyrics_share_style_classic">Klasyczny</string>
+    <string name="lyrics_share_style_quote">Cytat</string>
+    <string name="lyrics_share_cover_blur">Rozmyta okładka</string>
+    <string name="lyrics_share_mute_preview">Wycisz podgląd</string>
+    <string name="lyrics_share_unmute_preview">Włącz dźwięk podglądu</string>
+    <string name="lyrics_share_exported_silent">Strumień audio był niedostępny, więc klip wyeksportowano bez dźwięku.</string>
 </resources>

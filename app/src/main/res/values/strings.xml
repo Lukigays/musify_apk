@@ -1593,4 +1593,12 @@
     <string name="quick_preview_duck_volume_setting">Background ducking level</string>
     <string name="quick_preview_duck_volume_subtitle">Volume kept for the playing track during a preview</string>
     <string name="quick_preview_duck_mute">Mute</string>
+    <string name="share_lyrics_video">Share lyrics video</string>
+    <string name="lyrics_share_style_glass">Glass</string>
+    <string name="lyrics_share_style_classic">Classic</string>
+    <string name="lyrics_share_style_quote">Quote</string>
+    <string name="lyrics_share_cover_blur">Blurred cover</string>
+    <string name="lyrics_share_mute_preview">Mute preview</string>
+    <string name="lyrics_share_unmute_preview">Unmute preview</string>
+    <string name="lyrics_share_exported_silent">Audio stream was unavailable, so the clip was exported without sound.</string>
 </resources>

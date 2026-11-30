@@ -733,6 +733,7 @@ private fun BitChordApp(
     var songActions by remember { mutableStateOf<Song?>(null) }
     var showLyricsOffset by remember { mutableStateOf(false) }
     var showPosterStudioInPlayer by remember { mutableStateOf(false) }
+    var shareLyricsTrigger by remember { mutableIntStateOf(0) }
     var posterStudioSongOutside by remember { mutableStateOf<Song?>(null) }
     /**
      * Whether the track menu that is up was opened from the player.
@@ -2980,6 +2981,7 @@ private fun BitChordApp(
             onDismissLyricsOffset = { showLyricsOffset = false },
             posterStudioOpen = showPosterStudioInPlayer,
             onDismissPosterStudio = { showPosterStudioInPlayer = false },
+            shareLyricsTrigger = shareLyricsTrigger,
             onListenTogether = {
                 // The player is a sheet over the page, so it has to come down
                 // for the page to be read at all.
@@ -5035,6 +5037,14 @@ private fun BitChordApp(
                     } else {
                         posterStudioSongOutside = song
                     }
+                },
+                onShareLyricsVideo = if (fromPlayer && !fromQueue && playerRaised && lyrics?.any { it.text.isNotBlank() } == true) {
+                    {
+                        songActions = null
+                        shareLyricsTrigger += 1
+                    }
+                } else {
+                    null
                 },
                 onCopyLog = if (fromPlayer && !fromQueue) {
                     {

@@ -1487,4 +1487,12 @@
     <string name="quick_preview_duck_volume_setting">Nível de atenuação</string>
     <string name="quick_preview_duck_volume_subtitle">Volume mantido para a música atual durante a prévia</string>
     <string name="quick_preview_duck_mute">Mudo</string>
+    <string name="share_lyrics_video">Compartilhar vídeo da letra</string>
+    <string name="lyrics_share_style_glass">Vidro</string>
+    <string name="lyrics_share_style_classic">Clássico</string>
+    <string name="lyrics_share_style_quote">Citação</string>
+    <string name="lyrics_share_cover_blur">Capa desfocada</string>
+    <string name="lyrics_share_mute_preview">Silenciar prévia</string>
+    <string name="lyrics_share_unmute_preview">Ativar som da prévia</string>
+    <string name="lyrics_share_exported_silent">O áudio estava indisponível, então o clipe foi exportado sem som.</string>
 </resources>

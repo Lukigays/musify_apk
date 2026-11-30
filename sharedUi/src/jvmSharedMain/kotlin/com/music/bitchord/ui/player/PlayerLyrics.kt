@@ -2379,15 +2379,16 @@ internal fun LyricsPanel(
                     .then(
                         if (canPick) {
                             Modifier.combinedClickable(
-                                enabled = picking || isSynced,
+                                enabled = true,
                                 interactionSource = interaction,
                                 indication = LocalIndication.current,
                                 onLongClick = { onPickLine(index) },
                                 onClick = {
-                                    if (picking) {
-                                        onTogglePick(index)
-                                    } else {
-                                        onSeekToLine(line.timeMs)
+                                    when {
+                                        picking -> onTogglePick(index)
+                                        isSynced -> onSeekToLine(line.timeMs)
+                                        controlsOpen -> onHideControls()
+                                        else -> onRevealControls()
                                     }
                                 },
                             )

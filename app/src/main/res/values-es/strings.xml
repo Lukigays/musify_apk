@@ -1484,4 +1484,12 @@
     <string name="quick_preview_duck_volume_setting">Nivel de atenuación</string>
     <string name="quick_preview_duck_volume_subtitle">Volumen de la pista actual mientras suena la vista previa</string>
     <string name="quick_preview_duck_mute">Silencio</string>
+    <string name="share_lyrics_video">Compartir video de letra</string>
+    <string name="lyrics_share_style_glass">Cristal</string>
+    <string name="lyrics_share_style_classic">Clásico</string>
+    <string name="lyrics_share_style_quote">Cita</string>
+    <string name="lyrics_share_cover_blur">Portada difuminada</string>
+    <string name="lyrics_share_mute_preview">Silenciar vista previa</string>
+    <string name="lyrics_share_unmute_preview">Activar sonido de vista previa</string>
+    <string name="lyrics_share_exported_silent">El audio no estaba disponible, así que el clip se exportó sin sonido.</string>
 </resources>

@@ -1517,4 +1517,12 @@
     <string name="quick_preview_duck_volume_setting">Уровень приглушения фона</string>
     <string name="quick_preview_duck_volume_subtitle">Громкость текущего трека во время быстрого прослушивания</string>
     <string name="quick_preview_duck_mute">Без звука</string>
+    <string name="share_lyrics_video">Поделиться видео с текстом</string>
+    <string name="lyrics_share_style_glass">Стекло</string>
+    <string name="lyrics_share_style_classic">Классика</string>
+    <string name="lyrics_share_style_quote">Цитата</string>
+    <string name="lyrics_share_cover_blur">Размытая обложка</string>
+    <string name="lyrics_share_mute_preview">Выключить звук предпросмотра</string>
+    <string name="lyrics_share_unmute_preview">Включить звук предпросмотра</string>
+    <string name="lyrics_share_exported_silent">Аудиопоток был недоступен, поэтому клип экспортирован без звука.</string>
 </resources>

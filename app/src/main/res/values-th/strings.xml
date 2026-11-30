@@ -1459,4 +1459,12 @@
     <string name="quick_preview_duck_volume_setting">ระดับลดเสียงพื้นหลัง</string>
     <string name="quick_preview_duck_volume_subtitle">ความดังที่คงไว้สำหรับเพลงหลักระหว่างพรีวิว</string>
     <string name="quick_preview_duck_mute">ปิดเสียง</string>
+    <string name="share_lyrics_video">แชร์วิดีโอเนื้อเพลง</string>
+    <string name="lyrics_share_style_glass">กระจก</string>
+    <string name="lyrics_share_style_classic">คลาสสิก</string>
+    <string name="lyrics_share_style_quote">คำคม</string>
+    <string name="lyrics_share_cover_blur">ปกเบลอ</string>
+    <string name="lyrics_share_mute_preview">ปิดเสียงตัวอย่าง</string>
+    <string name="lyrics_share_unmute_preview">เปิดเสียงตัวอย่าง</string>
+    <string name="lyrics_share_exported_silent">ไม่พบสตรีมเสียง จึงส่งออกคลิปโดยไม่มีเสียง</string>
 </resources>

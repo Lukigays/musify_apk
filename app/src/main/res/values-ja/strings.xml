@@ -1459,4 +1459,12 @@
     <string name="quick_preview_duck_volume_setting">背景音量の減衰レベル</string>
     <string name="quick_preview_duck_volume_subtitle">プレビュー中に再生中の曲へ残す音量</string>
     <string name="quick_preview_duck_mute">ミュート</string>
+    <string name="share_lyrics_video">歌詞動画を共有</string>
+    <string name="lyrics_share_style_glass">グラス</string>
+    <string name="lyrics_share_style_classic">クラシック</string>
+    <string name="lyrics_share_style_quote">引用</string>
+    <string name="lyrics_share_cover_blur">ぼかしカバー</string>
+    <string name="lyrics_share_mute_preview">プレビューをミュート</string>
+    <string name="lyrics_share_unmute_preview">プレビューをミュート解除</string>
+    <string name="lyrics_share_exported_silent">オーディオストリームを利用できなかったため、無音で書き出されました。</string>
 </resources>

@@ -90,6 +90,10 @@ data class LyricsShareRequest(
     val lines: List<LyricsShareLine>,
     /** The player's backdrop as the lines were picked, for the card to sit on. */
     val backdrop: ImageBitmap? = null,
+    /** Total track length in ms, used for progress/remaining time on Glass card & audio anchoring. */
+    val durationMs: Long = 0L,
+    /** Current playback position in ms when the share was triggered. */
+    val currentPositionMs: Long = 0L,
 )
 
 /**
@@ -169,6 +173,8 @@ internal fun rememberLyricsPicker(
     subLines: List<LyricLine>?,
     artworkUrl: String?,
     haptics: Haptics,
+    durationMs: Long = 0L,
+    currentPositionMs: () -> Long = { 0L },
     /** Where the finished card goes; never called on a platform that has none. */
     onCard: (LyricsShareRequest) -> Unit,
 ): LyricsPicker {
@@ -258,7 +264,8 @@ internal fun rememberLyricsPicker(
         }
     }
     val share: () -> Unit = {
-        val source = lines.orEmpty()
+        val raw = lines.orEmpty()
+        val source = raw.withAppleAnimationWords(durationMs)
         val chosen = picks.sorted()
         val synced = source.any { it.timeMs > 0L }
         val picked = buildList {
@@ -286,7 +293,15 @@ internal fun rememberLyricsPicker(
         // An empty pick draws nothing worth sending, so it is simply left alone
         // rather than putting an empty card on screen to be dismissed.
         if (picked.isNotEmpty()) {
-            onCard(LyricsShareRequest(song = song, artworkUrl = artworkUrl, lines = picked))
+            onCard(
+                LyricsShareRequest(
+                    song = song,
+                    artworkUrl = artworkUrl,
+                    lines = picked,
+                    durationMs = durationMs,
+                    currentPositionMs = currentPositionMs(),
+                ),
+            )
         }
         cancel()
     }
@@ -450,3 +465,83 @@ private const val SHARE_LINE_FALLBACK_MS = 5_000L
 
 /** Longest one line is held for when it ends a run: no minute-long outros. */
 private const val SHARE_LINE_MAX_MS = 9_000L
+
+/**
+ * Builds an immediate [LyricsShareRequest] centered around the currently sung
+ * line (or the opening verse for unsynced lyrics), staying strictly within
+ * [SHARE_CARD_CHAR_BUDGET]. Used by the player's one-tap "Share lyrics video"
+ * menu item so the user jumps directly into the video preview without having
+ * to enter pick mode first.
+ */
+internal fun quickLyricsShareRequest(
+    song: Song,
+    lines: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    artworkUrl: String?,
+    backdrop: ImageBitmap?,
+    durationMs: Long,
+    currentPositionMs: Long,
+): LyricsShareRequest? {
+    val source = lines.withAppleAnimationWords(durationMs)
+    val validIndices = source.indices.filter { idx ->
+        val line = source[idx]
+        !line.isGap && line.text.isNotBlank()
+    }
+    if (validIndices.isEmpty()) return null
+    val synced = source.any { it.timeMs > 0L }
+    val activeValidPos = if (synced) {
+        val pos = validIndices.indexOfLast { source[it].timeMs <= currentPositionMs }
+        if (pos >= 0) pos else 0
+    } else if (durationMs > 0L && currentPositionMs > 0L) {
+        ((currentPositionMs.toDouble() / durationMs.toDouble()) * validIndices.size)
+            .toInt()
+            .coerceIn(0, validIndices.lastIndex)
+    } else {
+        0
+    }
+    // Start slightly before the tail when near the end of a song so a 4-line
+    // snippet still feels full.
+    val startPos = (activeValidPos.coerceAtMost((validIndices.size - 4).coerceAtLeast(0)))
+    var taken = 0
+    val chosen = mutableListOf<Int>()
+    for (p in startPos until validIndices.size) {
+        val idx = validIndices[p]
+        val text = source[idx].text
+        if (!fitsOnCard(taken, text)) break
+        chosen += idx
+        taken += text.length
+        if (chosen.size >= 5) break
+    }
+    if (chosen.isEmpty()) {
+        // First line alone exceeded budget: include it trimmed cleanly to budget.
+        val idx = validIndices[startPos]
+        chosen += idx
+    }
+    val picked = buildList {
+        chosen.forEachIndexed { position, index ->
+            if (position > 0 && index > chosen[position - 1] + 1) {
+                add(LyricsShareLine(text = "", subText = null, isGap = true))
+            }
+            val line = source[index]
+            val sub = subLines?.getOrNull(index)?.text
+            val window = if (synced) singWindow(source, index, chosen.getOrNull(position + 1)) else null
+            add(
+                LyricsShareLine(
+                    text = line.text.take(SHARE_CARD_CHAR_BUDGET),
+                    subText = sub?.takeIf { it.isNotBlank() && it != line.text },
+                    startMs = window?.first,
+                    endMs = window?.second,
+                    timing = line.takeIf { synced },
+                ),
+            )
+        }
+    }
+    return LyricsShareRequest(
+        song = song,
+        artworkUrl = artworkUrl,
+        lines = picked,
+        backdrop = backdrop,
+        durationMs = durationMs,
+        currentPositionMs = currentPositionMs,
+    )
+}

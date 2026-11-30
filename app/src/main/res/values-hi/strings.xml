@@ -1483,4 +1483,12 @@
     <string name="quick_preview_duck_volume_setting">बैकग्राउंड डकिंग स्तर</string>
     <string name="quick_preview_duck_volume_subtitle">पूर्वावलोकन के दौरान चल रहे गीत की वॉल्यूम</string>
     <string name="quick_preview_duck_mute">म्यूट</string>
+    <string name="share_lyrics_video">लिरिक्स वीडियो शेयर करें</string>
+    <string name="lyrics_share_style_glass">ग्लास</string>
+    <string name="lyrics_share_style_classic">क्लासिक</string>
+    <string name="lyrics_share_style_quote">कोट</string>
+    <string name="lyrics_share_cover_blur">ब्लर कवर</string>
+    <string name="lyrics_share_mute_preview">प्रीव्यू म्यूट करें</string>
+    <string name="lyrics_share_unmute_preview">प्रीव्यू अनम्यूट करें</string>
+    <string name="lyrics_share_exported_silent">ऑडियो स्ट्रीम उपलब्ध नहीं थी, इसलिए क्लिप बिना आवाज़ के एक्सपोर्ट की गई।</string>
 </resources>

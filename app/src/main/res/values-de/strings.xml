@@ -1483,4 +1483,12 @@
     <string name="quick_preview_duck_volume_setting">Hintergrund-Absenkung</string>
     <string name="quick_preview_duck_volume_subtitle">Verbleibende Lautstärke der laufenden Wiedergabe während der Vorschau</string>
     <string name="quick_preview_duck_mute">Stumm</string>
+    <string name="share_lyrics_video">Songtext-Video teilen</string>
+    <string name="lyrics_share_style_glass">Glas</string>
+    <string name="lyrics_share_style_classic">Klassisch</string>
+    <string name="lyrics_share_style_quote">Zitat</string>
+    <string name="lyrics_share_cover_blur">Unscharfes Cover</string>
+    <string name="lyrics_share_mute_preview">Vorschau stummschalten</string>
+    <string name="lyrics_share_unmute_preview">Vorschau-Ton aktivieren</string>
+    <string name="lyrics_share_exported_silent">Der Audiostream war nicht verfügbar; der Clip wurde ohne Ton exportiert.</string>
 </resources>
