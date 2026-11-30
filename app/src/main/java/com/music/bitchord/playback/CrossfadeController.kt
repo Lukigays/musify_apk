@@ -25,16 +25,24 @@ import com.music.bitchord.playback.loopmix.LoopMixRenderer
 import com.music.bitchord.playback.loopmix.LoopMixSession
 import com.music.bitchord.playback.loopmix.LoopRegion
 import com.music.bitchord.playback.smart.CrossfadeMode
+import com.music.bitchord.playback.smart.CustomMixStore
+import com.music.bitchord.playback.smart.CustomTransitionSpec
 import com.music.bitchord.playback.smart.LoopMix
 import com.music.bitchord.playback.smart.FILTER_ECHO_AT
 import com.music.bitchord.playback.smart.FilterTransitionVariant
+import com.music.bitchord.playback.smart.MixEffectMode
+import com.music.bitchord.playback.smart.MixEqMode
+import com.music.bitchord.playback.smart.MixPreset
+import com.music.bitchord.playback.smart.MixVolumeCurve
 import com.music.bitchord.playback.smart.MixWaveform
 import com.music.bitchord.playback.smart.TrackAnalysis
 import com.music.bitchord.playback.smart.TransitionPlan
 import com.music.bitchord.playback.smart.TransitionStyle
 import com.music.bitchord.playback.smart.TransitionTrackInfo
+import com.music.bitchord.playback.smart.bassSwapFractionFor
 import com.music.bitchord.playback.smart.echoTailSeconds
 import com.music.bitchord.playback.smart.planTransition
+import com.music.bitchord.playback.smart.sampleCurve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -269,6 +277,12 @@ class CrossfadeController(
 
     private var phase = Phase.IDLE
 
+    init {
+        CustomMixStore.onTransitionChanged = { _, _ ->
+            mixPreviewKey = ""
+        }
+    }
+
     /**
      * The player the session was on when this transition began — the one whose
      * track is being left. Held explicitly rather than re-read through
@@ -420,6 +434,8 @@ class CrossfadeController(
         lockPhase: Boolean = false,
         /** The plan's echo time; 0 for no echo out. */
         echoSeconds: Double = 0.0,
+        /** Optional user-edited transition settings overriding automatic presets. */
+        val customSpec: CustomTransitionSpec? = null,
     ) {
         private val grid = if (advanced && beats >= 2.0) beats else 0.0
         val clash = vocalOverlap.coerceIn(0.0, 1.0)
@@ -1180,7 +1196,7 @@ class CrossfadeController(
         // The DJ planner is Automix now; there is no separate mode switch.
         val advanced = true
 
-        val plan = planTransition(
+        val basePlan = planTransition(
             analysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
             currentTrack = currentItem.toTransitionInfo(duration),
@@ -1191,13 +1207,21 @@ class CrossfadeController(
             mode = CrossfadeMode.SMART,
             advanced = advanced,
         )
+        val customSpec = CustomMixStore.getTransition(currentItem.mediaId, nextItem.mediaId)
+        val plan = applyCustomTransition(
+            basePlan = basePlan,
+            custom = customSpec,
+            durationSec = duration / 1000.0,
+            nextDurationSec = nextDuration / 1000.0,
+            currentAnalysis = currentAnalysis,
+        )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
         val verdict = "${plan.reason}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
             "|cue=${plan.incomingCueTime}|rate=${plan.incomingPlaybackRate}" +
             "|vocalOverlap=${"%.2f".format(Locale.ROOT, plan.vocalOverlap)}" +
             "|advanced=$advanced|lock=${plan.phaseLock}|variant=${plan.filterVariant}|echo=${plan.echoSeconds}" +
-            "|blocked=${plan.blocked}|policy=${plan.policyReasons.joinToString(",")}"
+            "|blocked=${plan.blocked}|policy=${plan.policyReasons.joinToString(",")}|custom=${customSpec?.preset}"
         if (verdict != lastPlanVerdict) {
             lastPlanVerdict = verdict
             Log.d(
@@ -1210,12 +1234,16 @@ class CrossfadeController(
 
         lastSmartPlan = plan
         lastSmartPlanStartMs = (plan.transitionStart * 1000).roundToLong()
-        publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, plan, advanced)
+        publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, plan, advanced, customSpec)
 
-        // The loop mix first: a pair it can do never reaches the blend below.
-        val loop = loopPlanFor(
-            player, currentItem, nextItem, currentAnalysis, nextAnalysis, duration, nextDuration, analysisState,
-        )
+        // The loop mix first: a pair it can do never reaches the blend below (unless user edited this transition manually).
+        val loop = if (customSpec == null) {
+            loopPlanFor(
+                player, currentItem, nextItem, currentAnalysis, nextAnalysis, duration, nextDuration, analysisState,
+            )
+        } else {
+            null
+        }
         if (loop != null && nextStreamReady(nextItem)) {
             val loopStartMs = (loop.out.loopStart * 1000).roundToLong()
             AppSettings.smartTransitionWindow.value = TransitionWindow(
@@ -1334,12 +1362,49 @@ class CrossfadeController(
             playbackRate = plan.incomingPlaybackRate,
             outgoingRate = plan.outgoingPlaybackRate,
             beatMs = beatMs,
-            renderStyle = renderFor(plan, advanced),
+            renderStyle = renderFor(plan, advanced, customSpec),
             plan = plan,
         )
     }
 
-    private fun renderFor(plan: TransitionPlan, advanced: Boolean) = Render(
+    private fun applyCustomTransition(
+        basePlan: TransitionPlan,
+        custom: CustomTransitionSpec?,
+        durationSec: Double,
+        nextDurationSec: Double,
+        currentAnalysis: TrackAnalysis,
+    ): TransitionPlan {
+        if (custom == null || durationSec <= 0.0) return basePlan
+        val beatSec = basePlan.beatSeconds.takeIf { it > 0.0 }
+            ?: (if (currentAnalysis.isUsable && currentAnalysis.bpm > 0.0) 60.0 / currentAnalysis.bpm else 0.5)
+        val rawSpan = (custom.bars * 4 * beatSec).coerceIn(2.0, (durationSec * 0.45).coerceAtLeast(3.0))
+        val anchorStart = (basePlan.transitionStart + custom.outStartOffsetSec)
+            .coerceIn(1.0, (durationSec - rawSpan - 0.3).coerceAtLeast(1.0))
+        val newEnd = (anchorStart + rawSpan).coerceAtMost(durationSec - 0.15)
+        val finalSpan = (newEnd - anchorStart).coerceAtLeast(1.5)
+        val maxNext = (nextDurationSec - 2.0).coerceAtLeast(0.0)
+        val newCue = (basePlan.incomingCueTime + custom.inCueOffsetSec).coerceIn(0.0, maxNext)
+        val swapFrac = bassSwapFractionFor(custom.eqMode)
+        return basePlan.copy(
+            shouldStart = true,
+            markerVisible = true,
+            blocked = false,
+            transitionStart = anchorStart,
+            transitionEnd = newEnd,
+            fadeSeconds = finalSpan,
+            incomingCueTime = newCue,
+            transitionBeats = custom.bars * 4,
+            bassSwap = custom.eqMode != MixEqMode.NONE,
+            bassSwapFraction = if (swapFrac >= 0f) swapFrac.toDouble() else basePlan.bassSwapFraction,
+            echoSeconds = if (custom.effectMode == MixEffectMode.ECHO_OUT && beatSec > 0.0) beatSec else basePlan.echoSeconds,
+        )
+    }
+
+    private fun renderFor(
+        plan: TransitionPlan,
+        advanced: Boolean,
+        customSpec: CustomTransitionSpec? = null,
+    ) = Render(
         style = plan.transitionStyle,
         bassSwap = plan.bassSwap,
         bassSwapFraction = plan.bassSwapFraction,
@@ -1350,6 +1415,7 @@ class CrossfadeController(
         beats = if (plan.beatSeconds > 0) plan.fadeSeconds / plan.beatSeconds else 0.0,
         lockPhase = plan.phaseLock,
         echoSeconds = plan.echoSeconds,
+        customSpec = customSpec,
     )
 
     /**
@@ -2234,6 +2300,7 @@ class CrossfadeController(
         state: SmartAnalysis,
         plan: TransitionPlan,
         advanced: Boolean,
+        customSpec: CustomTransitionSpec? = null,
     ) {
         if (!AppSettings.mixViewOpen.value || AppSettings.smartMixView.value != null) return
         mixPreviewAt = SystemClock.elapsedRealtime()
@@ -2257,7 +2324,7 @@ class CrossfadeController(
         val ids = currentItem.mediaId to nextItem.mediaId
         val key = "${ids.first}|${ids.second}|${round(outStart * 20)}|${round(outEnd * 20)}|${round(inStart * 20)}|" +
             "$beats|$currentAnalysing|$nextAnalysing|${currentAnalysis.bpm}|${nextAnalysis.bpm}|" +
-            "${currentAnalysis.key}|${nextAnalysis.key}|${plan.transitionStyle}|${plan.bassSwap}"
+            "${currentAnalysis.key}|${nextAnalysis.key}|${plan.transitionStyle}|${plan.bassSwap}|${customSpec?.updatedAtMs ?: 0L}"
         if (key == mixPreviewKey && mixPreviewIds == ids && AppSettings.smartMixPreview.value != null) return
         mixPreviewKey = key
 
@@ -2265,7 +2332,7 @@ class CrossfadeController(
         // ride them with. Swapped in and straight back out on this thread:
         // [render] is only read by the blend, and no blend is running while
         // there is a plan to preview.
-        val planned = renderFor(plan, advanced)
+        val planned = renderFor(plan, advanced, customSpec)
         val running = render
         render = planned
         val samples = MIX_VIEW_FADER_POINTS
@@ -2289,6 +2356,7 @@ class CrossfadeController(
             waveStart = from,
             waveEnd = to,
             analysing = analysing,
+            videoId = item.mediaId,
         )
 
         mixPreviewIds = ids
@@ -2305,11 +2373,15 @@ class CrossfadeController(
                 fadeOut = fadeOut,
                 fadeIn = fadeIn,
                 bassSwapAt = when {
+                    customSpec != null -> bassSwapFractionFor(customSpec.eqMode)
                     plan.transitionStyle == TransitionStyle.DJ_FILTER &&
                         plan.filterVariant == FilterTransitionVariant.BASS_HANDOFF -> planned.filterSwapAtF
                     planned.bassSwap -> planned.swapAtF
                     else -> -1f
                 },
+                beatSeconds = beatSeconds,
+                customSpec = customSpec,
+                tempoRatio = ratio,
             ),
             ids,
         )
@@ -2374,6 +2446,7 @@ class CrossfadeController(
                 ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,
             waveEnd = to,
+            videoId = item.mediaId,
         )
 
         AppSettings.smartMixProgress.value = 0f
@@ -2394,11 +2467,15 @@ class CrossfadeController(
             fadeOut = fadeOut,
             fadeIn = fadeIn,
             bassSwapAt = when {
+                render.customSpec != null -> bassSwapFractionFor(render.customSpec!!.eqMode)
                 render.style == TransitionStyle.DJ_FILTER && render.filterVariant == FilterTransitionVariant.BASS_HANDOFF ->
                     render.filterSwapAtF
                 render.bassSwap -> render.swapAtF
                 else -> -1f
             },
+            beatSeconds = beatSeconds,
+            customSpec = render.customSpec,
+            tempoRatio = mediaRatio,
         )
         republishWaves()
     }
@@ -3299,6 +3376,15 @@ class CrossfadeController(
      * locked: a pause parks the filter exactly where it parks the fade.
      */
     private fun rideStyle(progress: Float) {
+        render.customSpec?.let { custom ->
+            if (custom.preset != MixPreset.AUTO ||
+                custom.eqMode != MixEqMode.CENTRE_BASS_SWAP ||
+                custom.effectMode != MixEffectMode.NONE
+            ) {
+                rideCustomSpec(custom, progress)
+                return
+            }
+        }
         when (render.style) {
             TransitionStyle.DJ_FILTER -> when (render.filterVariant) {
                 FilterTransitionVariant.BASS_HANDOFF -> rideFallbackBassHandoff(progress)
@@ -3308,25 +3394,68 @@ class CrossfadeController(
             }
             TransitionStyle.DJ_BLEND ->
                 if (render.bassSwap) rideBassSwap(progress) else rideVocalSeparation(progress)
-            // GAPLESS is an album being played through, where any filtering would
-            // be an edit the record didn't ask for — so it stays open whatever
-            // the material does.
             TransitionStyle.GAPLESS -> filters.open()
-            // EQUAL_POWER used to be defined the same way: the bottom tier,
-            // reached because the evidence was too weak to justify anything more
-            // opinionated, therefore don't touch the spectrum.
-            //
-            // That conflated two different kinds of evidence. The tier is decided
-            // by tempo and beat confidence; whether both tracks are singing is
-            // measured by a separate model that doesn't depend on either. A pair
-            // can have useless tempo evidence — dropping it to this tier — and a
-            // perfectly good vocal mask on both sides saying they collide. Every
-            // one of those transitions was rendered as a plain crossfade with two
-            // full vocals over each other, because the weak half of the evidence
-            // was silencing the strong half.
             TransitionStyle.EQUAL_POWER -> rideVocalSeparation(progress)
         }
         if (render.echo) rideEchoOut(progress)
+    }
+
+    private fun rideCustomSpec(custom: CustomTransitionSpec, progress: Float) {
+        val p = progress.toDouble().coerceIn(0.0, 1.0)
+        val openHz = TransitionFilterProcessor.OPEN_HZ.toDouble()
+        val offHz = TransitionFilterProcessor.OFF_HZ.toDouble()
+        var outLp = TransitionFilterProcessor.OPEN_HZ
+        var outHp = TransitionFilterProcessor.OFF_HZ
+        var inLp = TransitionFilterProcessor.OPEN_HZ
+        var inHp = TransitionFilterProcessor.OFF_HZ
+
+        when (custom.eqMode) {
+            MixEqMode.NONE -> Unit
+            MixEqMode.CENTRE_BASS_SWAP,
+            MixEqMode.START_BASS_SWAP,
+            MixEqMode.END_BASS_SWAP,
+            MixEqMode.QUICK_BASS_CUT,
+            MixEqMode.LONG_BASS_CUT,
+            MixEqMode.THREE_BAND_FADE,
+            -> {
+                val width = when (custom.eqMode) {
+                    MixEqMode.QUICK_BASS_CUT -> 0.08
+                    MixEqMode.LONG_BASS_CUT -> 0.56
+                    else -> 0.16
+                }
+                val center = when (custom.eqMode) {
+                    MixEqMode.START_BASS_SWAP -> 0.20
+                    MixEqMode.END_BASS_SWAP -> 0.78
+                    else -> 0.50
+                }
+                val from = (center - width * 0.5).coerceIn(0.0, 0.92)
+                val handover = ((p - from) / width).coerceIn(0.0, 1.0)
+                outHp = maxOf(outHp, bassCutoff(handover))
+                inHp = maxOf(inHp, bassCutoff(1.0 - handover))
+                if (custom.eqMode == MixEqMode.THREE_BAND_FADE) {
+                    outLp = minOf(outLp, glide(openHz, 1800.0, p * p).toFloat())
+                    inHp = maxOf(inHp, glide(950.0, offHz, (p / 0.65).coerceIn(0.0, 1.0)).toFloat())
+                }
+            }
+        }
+
+        when (custom.effectMode) {
+            MixEffectMode.NONE -> Unit
+            MixEffectMode.LOW_PASS -> {
+                outLp = minOf(outLp, glide(FILTER_ENTRY_HZ, FILTER_FLOOR_HZ, p.pow(FILTER_SWEEP_SHAPE)).toFloat())
+            }
+            MixEffectMode.HIGH_PASS -> {
+                outHp = maxOf(outHp, glide(BASS_SWAP_HZ, 1500.0, p.pow(1.2)).toFloat())
+            }
+            MixEffectMode.ECHO_OUT -> {
+                tracks.incoming(inLp, inHp)
+                rideEchoOut(progress)
+                return
+            }
+        }
+
+        tracks.incoming(inLp, inHp)
+        tracks.outgoing(outLp, outHp)
     }
 
     /**
@@ -3641,6 +3770,11 @@ class CrossfadeController(
      * [headroomFor] keeps two faders at full from summing past full scale.
      */
     private fun mixRise(progress: Float): Float {
+        render.customSpec?.let { custom ->
+            if (custom.volumeCurve == MixVolumeCurve.CUSTOM || custom.preset != MixPreset.AUTO) {
+                return sampleCurve(custom.inNodes, progress)
+            }
+        }
         if (!render.advanced) return riseGain(progress)
         val styled = when (render.style) {
             TransitionStyle.DJ_BLEND ->
@@ -3662,10 +3796,15 @@ class CrossfadeController(
      * low-pass is already taking it away.
      */
     private fun mixFall(progress: Float): Float {
+        if (render.echo) return 1f
+        render.customSpec?.let { custom ->
+            if (custom.volumeCurve == MixVolumeCurve.CUSTOM || custom.preset != MixPreset.AUTO) {
+                return sampleCurve(custom.outNodes, progress)
+            }
+        }
         if (!render.advanced) return fallGain(progress)
         // The fader carries the repeats too, so an echo out leaves it up and
         // fades the dry signal in the chain instead — see [rideEchoOut].
-        if (render.echo) return 1f
         val styled = when (render.style) {
             TransitionStyle.DJ_BLEND -> {
                 if (!render.bassSwap) {

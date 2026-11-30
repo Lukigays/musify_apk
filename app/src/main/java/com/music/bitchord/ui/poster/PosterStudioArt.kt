@@ -470,8 +470,8 @@ private fun Extruded3DCardWrapper(
                 val extrudeDx = -sin(radY).toFloat() * thicknessPx
                 val extrudeDy = sin(radX).toFloat() * thicknessPx + baseLipPx
                 val farEdgeColor = Color(0xFF07080D)
-                val rimBaseColor = lerp(Color(0xFF1F2430), tint.copy(alpha = 1f), 0.34f)
-                val litRimColor = lerp(rimBaseColor, lineColor.copy(alpha = 1f), 0.28f)
+                val rimBaseColor = Color(0xFF1A1D26)
+                val litRimColor = lerp(rimBaseColor, lineColor.copy(alpha = 1f), 0.72f)
 
                 val steps = 12
                 for (i in steps downTo 1) {

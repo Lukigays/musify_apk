@@ -1,0 +1,69 @@
+package com.music.bitchord.playback.smart
+
+import com.music.bitchord.data.model.Song
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class CustomMixModelsTest {
+
+    @Test
+    fun `sampleCurve interpolates endpoints and custom nodes cleanly`() {
+        val nodes = listOf(
+            MixCurveNode(0f, 1f),
+            MixCurveNode(0.5f, 0.8f),
+            MixCurveNode(1f, 0f),
+        )
+        assertEquals(1f, sampleCurve(nodes, 0f), 0.001f)
+        assertEquals(0.8f, sampleCurve(nodes, 0.5f), 0.001f)
+        assertEquals(0f, sampleCurve(nodes, 1f), 0.001f)
+        val midEarly = sampleCurve(nodes, 0.25f)
+        assertTrue(midEarly in 0.8f..1f)
+    }
+
+    @Test
+    fun `preset templates configure distinct curves EQ and effects`() {
+        val base = CustomTransitionSpec(outId = "a", inId = "b")
+        val fade = withAppliedMixPreset(base, MixPreset.FADE)
+        assertEquals(MixVolumeCurve.SMOOTH_CROSSFADE, fade.volumeCurve)
+
+        val rise = withAppliedMixPreset(base, MixPreset.RISE)
+        assertEquals(MixEqMode.END_BASS_SWAP, rise.eqMode)
+        assertEquals(MixEffectMode.HIGH_PASS, rise.effectMode)
+        assertEquals(0.78f, bassSwapFractionFor(rise.eqMode), 0.01f)
+
+        val blend = withAppliedMixPreset(base, MixPreset.BLEND)
+        assertEquals(MixEqMode.THREE_BAND_FADE, blend.eqMode)
+        assertEquals(MixEffectMode.LOW_PASS, blend.effectMode)
+    }
+
+    @Test
+    fun `camelot parser and sorting group harmonically compatible tracks`() {
+        val k1 = parseCamelotKey("F minor")
+        val k2 = parseCamelotKey("C minor")
+        val k3 = parseCamelotKey("F# major")
+        assertNotNull(k1)
+        assertNotNull(k2)
+        assertNotNull(k3)
+        assertEquals("4A", k1.code)
+        assertEquals("5A", k2.code)
+        assertEquals("2B", k3.code)
+        assertEquals(1, camelotDistance(k1, k2))
+        assertTrue(camelotDistance(k1, k3) > 1)
+
+        val s1 = Song("s1", "One", "Artist")
+        val s2 = Song("s2", "Two", "Artist")
+        val s3 = Song("s3", "Three", "Artist")
+        val analyses = mapOf(
+            "s1" to TrackAnalysis(trackId = "s1", bpm = 128.0, key = "F minor", beatConfidence = 0.9, duration = 200.0),
+            "s2" to TrackAnalysis(trackId = "s2", bpm = 96.0, key = "F# major", beatConfidence = 0.5, duration = 200.0),
+            "s3" to TrackAnalysis(trackId = "s3", bpm = 127.0, key = "C minor", beatConfidence = 0.7, duration = 200.0),
+        )
+        val camelotSorted = sortSongsByCamelot(listOf(s1, s2, s3)) { analyses[it.videoId] ?: TrackAnalysis() }
+        assertEquals(listOf("s1", "s3", "s2"), camelotSorted.map { it.videoId })
+
+        val bpmSorted = sortSongsByBpm(listOf(s1, s2, s3)) { analyses[it.videoId]?.bpm ?: 0.0 }
+        assertEquals(listOf("s2", "s3", "s1"), bpmSorted.map { it.videoId })
+    }
+}

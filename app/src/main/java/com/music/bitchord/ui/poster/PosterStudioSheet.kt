@@ -1081,15 +1081,7 @@ private fun InteractivePosterCard(
                     } else {
                         12f
                     }
-                }
-                .then(
-                    if (isSelected) {
-                        val selShape = if (item.style == PosterCardStyle.VINYL) CircleShape else RoundedCornerShape(20.dp)
-                        Modifier.border(1.2.dp, Color(0xFFFB5C74).copy(alpha = 0.70f), selShape)
-                    } else {
-                        Modifier
-                    },
-                ),
+                },
         ) {
             PosterSongCard(
                 song = item.song,

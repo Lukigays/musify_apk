@@ -3351,6 +3351,9 @@ private val PAUSE_PUNCTUATION = charArrayOf(',', ';', ':', '.', '!', '?', '—',
  * or mirror an original [LyricLine.timingSource] stay untouched, and unsynced
  * plain-text lyrics (`all timeMs == 0L`) are returned unmodified.
  */
+fun enrichLyricsWithWordTiming(lines: List<LyricLine>, durationMs: Long = 0L): List<LyricLine> =
+    lines.withAppleAnimationWords(durationMs)
+
 internal fun List<LyricLine>.withAppleAnimationWords(durationMs: Long = 0L): List<LyricLine> {
     if (isEmpty() || none { it.timeMs > 0L }) return this
     return mapIndexed { index, line ->

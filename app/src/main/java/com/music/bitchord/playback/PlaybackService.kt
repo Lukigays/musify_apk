@@ -1,8 +1,11 @@
 package com.music.bitchord.playback
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -992,6 +995,18 @@ class PlaybackService : MediaLibraryService() {
     private var lastPublishedSubtitle: String? = null
     private var lyricsTickerJob: Job? = null
 
+    private val screenLockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            if (!AppSettings.lockscreenLyricsEnabled.value) return
+            val playingNow = player?.isPlaying == true || (mediaSession?.player?.playWhenReady == true)
+            if (!playingNow) return
+            runCatching {
+                com.music.bitchord.ui.player.LockscreenLyricsActivity.launch(this@PlaybackService)
+            }
+        }
+    }
+
     /**
      * Everything the service books against the player it is currently on.
      *
@@ -1540,6 +1555,37 @@ class PlaybackService : MediaLibraryService() {
         }
 
         bluetoothTracker.start()
+        ContextCompat.registerReceiver(
+            this,
+            screenLockReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        LiveLyricsState.controls = object : LiveLyricsState.PlaybackControls {
+            override fun togglePlayPause() {
+                val p = mediaSession?.player ?: player ?: return
+                if (p.playWhenReady) p.pause() else p.play()
+                publishWidgetState()
+            }
+
+            override fun skipNext() {
+                val p = mediaSession?.player ?: player ?: return
+                p.seekToNextMediaItem()
+                publishWidgetState()
+            }
+
+            override fun skipPrevious() {
+                val p = mediaSession?.player ?: player ?: return
+                p.seekToPreviousMediaItem()
+                publishWidgetState()
+            }
+
+            override fun seekTo(positionMs: Long) {
+                val p = mediaSession?.player ?: player ?: return
+                p.seekTo(positionMs.coerceAtLeast(0L))
+                publishWidgetState()
+            }
+        }
         scope.launch {
             // A codec change (LDAC 24-bit ↔ SBC) can flip float output on or off,
             // which needs a sink rebuild, not just a route refresh. Any other real
@@ -7087,6 +7133,14 @@ class PlaybackService : MediaLibraryService() {
         MediaWidget.refresh(this)
         // The watch app follows the widget — same moments, same snapshot.
         WearBridge.publish(this, snapshot, reported, playing)
+        val livePos = crossfade?.loopPositionMs() ?: exoPlayer.currentPosition
+        val liveDur = exoPlayer.duration.takeIf { it > 0L } ?: song.durationMillis()
+        LiveLyricsState.updatePlayback(
+            song = song,
+            isPlaying = playing ?: reported.playWhenReady,
+            positionMs = livePos,
+            durationMs = liveDur,
+        )
     }
 
     private var foreignCachePurgeJob: Job? = null
@@ -8697,6 +8751,8 @@ class PlaybackService : MediaLibraryService() {
         CastController.detach(castPlayback)
         castPlayback.release()
         closeAudioEffectSession()
+        runCatching { unregisterReceiver(screenLockReceiver) }
+        LiveLyricsState.controls = null
         bluetoothTracker.stop()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
         partySync?.stop()
@@ -8851,6 +8907,8 @@ class PlaybackService : MediaLibraryService() {
             }
             withContext(Dispatchers.Main) {
                 serviceLyrics = lines
+                val dur = (player?.duration ?: 0L).takeIf { it > 0L } ?: currentSong.durationMillis()
+                LiveLyricsState.updateLyrics(currentSong, lines, dur)
                 if (player?.isPlaying == true) {
                     updateLyricSubtitle()
                 }
@@ -8879,6 +8937,12 @@ class PlaybackService : MediaLibraryService() {
         val currentSong = exoPlayer.currentMediaItem?.toSong() ?: return
         val lines = serviceLyrics
         val pos = crossfade?.loopPositionMs() ?: exoPlayer.currentPosition
+        LiveLyricsState.updatePlayback(
+            song = currentSong,
+            isPlaying = exoPlayer.isPlaying,
+            positionMs = pos,
+            durationMs = exoPlayer.duration.takeIf { it > 0L } ?: currentSong.durationMillis(),
+        )
         val subtitleText = if (lines != null && lines.isNotEmpty() && AppSettings.syncedLyrics.value) {
             val idx = lines.indexOfLast { it.timeMs <= pos }
             val currentLine = lines.getOrNull(idx)

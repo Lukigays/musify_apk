@@ -1184,6 +1184,23 @@ private fun BitChordApp(
         MusicVideoEngine.attach(controller)
         onDispose { MusicVideoEngine.attach(null) }
     }
+    DisposableEffect(controller) {
+        com.music.bitchord.ui.player.TransitionPreviewPlayer.mainPlaybackHooks =
+            if (controller == null) null
+            else object : com.music.bitchord.ui.player.TransitionPreviewPlayer.MainPlaybackHooks {
+                override fun isMainPlaying(): Boolean = controller.playWhenReady
+                override fun pauseMain() {
+                    controller.pause()
+                }
+                override fun resumeMain() {
+                    controller.play()
+                }
+            }
+        onDispose {
+            com.music.bitchord.ui.player.TransitionPreviewPlayer.stop()
+            com.music.bitchord.ui.player.TransitionPreviewPlayer.mainPlaybackHooks = null
+        }
+    }
     // A resume in a party is performed on the instant the server schedules, not
     // when it was pressed, and nothing about the player moves in between — so
     // the transport spends that round trip drawn as though the tap never landed.
@@ -6398,6 +6415,8 @@ private fun BitChordApp(
                 onDismiss = { confirmFixedVolume = false },
             )
         }
+
+        com.music.bitchord.ui.player.CustomPairMixOverlay(hazeState = hazeState)
 
         // Over the page and its frosted bars, under nothing but the alerts.
         DacVolumeHud(hazeState)

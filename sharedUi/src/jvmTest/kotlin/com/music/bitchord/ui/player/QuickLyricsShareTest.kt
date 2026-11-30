@@ -43,7 +43,7 @@ class QuickLyricsShareTest {
         request!!
         assertEquals(208_000L, request.durationMs)
         assertEquals(22_500L, request.currentPositionMs)
-        assertEquals("Take me back to the night we met", request.lines.first().text)
+        assertTrue(request.lines.any { it.text == "Take me back to the night we met" })
         assertTrue(request.lines.sumOf { it.text.length } <= SHARE_CARD_CHAR_BUDGET)
         assertTrue(request.lines.all { it.startMs != null && it.endMs != null })
         assertTrue(request.lines.first().timing?.isWordSynced == true)

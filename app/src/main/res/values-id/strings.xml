@@ -1467,4 +1467,19 @@
     <string name="lyrics_share_mute_preview">Bisukan pratinjau</string>
     <string name="lyrics_share_unmute_preview">Bunyikan pratinjau</string>
     <string name="lyrics_share_exported_silent">Stream audio tidak tersedia, jadi klip diekspor tanpa suara.</string>
+    <string name="playlist_mix_toggle">Mix</string>
+    <string name="playlist_sort_default">Default</string>
+    <string name="playlist_sort_bpm">BPM</string>
+    <string name="playlist_sort_key">Key</string>
+    <string name="playlist_mix_edit_pair">Edit transisi</string>
+    <string name="playlist_mix_auto">Otomatis</string>
+    <string name="playlist_mix_custom">Kustom</string>
+    <string name="lockscreen_lyrics_title">Lirik di layar kunci</string>
+    <string name="lockscreen_lyrics_subtitle">Tampilkan lirik tersinkronisasi dan pemutar transparan di layar kunci</string>
+    <string name="lockscreen_lyrics_overlay_title">Izinkan tampil di layar kunci</string>
+    <string name="lockscreen_lyrics_overlay_subtitle">Izinkan tampil di atas aplikasi lain agar lirik otomatis muncul saat layar dikunci</string>
+    <string name="lockscreen_lyrics_preview">Pratinjau lirik layar kunci</string>
+    <string name="lockscreen_lyrics_preview_subtitle">Coba tampilan lirik layar kunci sekarang</string>
+    <string name="lockscreen_swipe_to_unlock">Usap ke atas untuk membuka</string>
+    <string name="lockscreen_no_lyrics">Tidak ada lirik tersinkronisasi</string>
 </resources>

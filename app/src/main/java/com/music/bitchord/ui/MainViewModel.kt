@@ -1707,6 +1707,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             PlaybackTracker.registeredPlays.drop(1).collect { homeStale = true }
         }
         viewModelScope.launch {
+            _lyrics.collectLatest { lines ->
+                if (!lines.isNullOrEmpty()) {
+                    val req = currentLyricsRequest
+                    val current = com.music.bitchord.playback.LiveLyricsState.song.value
+                    val matchedSong = current?.takeIf { req == null || it.videoId == req.videoId }
+                    if (matchedSong != null) {
+                        com.music.bitchord.playback.LiveLyricsState.updateLyrics(
+                            song = matchedSong,
+                            lines = lines,
+                            durationMs = req?.durationMs ?: 0L,
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
             BoundedContextRequests.snapshot.collect { snapshot ->
                 snapshot?.let(::applyBoundedContextSnapshot)
             }

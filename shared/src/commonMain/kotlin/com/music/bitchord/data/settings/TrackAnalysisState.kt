@@ -1,5 +1,7 @@
 package com.music.bitchord.data.settings
 
+import com.music.bitchord.playback.smart.CustomTransitionSpec
+
 /*
  * Shared between the Android and desktop players: both run the same analyser
  * and both report the same states from it, so the vocabulary lives in one
@@ -86,13 +88,15 @@ class MixDeck(
     val analysing: Boolean = false,
     /** Its waveform is being decoded: the popup draws a skeleton where it will be. */
     val decoding: Boolean = false,
+    /** Media / video identifier used to persist and preview custom transition edits. */
+    val videoId: String = "",
 ) {
     fun withWave(low: FloatArray, mid: FloatArray, high: FloatArray, start: Double, end: Double) = MixDeck(
-        title, artist, artworkUrl, bpm, key, durationMs, start, end, low, mid, high, analysing, decoding,
+        title, artist, artworkUrl, bpm, key, durationMs, start, end, low, mid, high, analysing, decoding, videoId,
     )
 
     fun withDecoding(decoding: Boolean) = if (decoding == this.decoding) this else MixDeck(
-        title, artist, artworkUrl, bpm, key, durationMs, waveStart, waveEnd, low, mid, high, analysing, decoding,
+        title, artist, artworkUrl, bpm, key, durationMs, waveStart, waveEnd, low, mid, high, analysing, decoding, videoId,
     )
 }
 
@@ -117,8 +121,15 @@ class MixTransitionView(
     val fadeIn: FloatArray,
     /** Where in the blend, 0..1, the low end changes hands; negative when it does not. */
     val bassSwapAt: Float = -1f,
+    /** Seconds per beat of the outgoing grid (0 when unknown). */
+    val beatSeconds: Double = 0.0,
+    /** Active user-customized transition override for this pair, if any. */
+    val customSpec: CustomTransitionSpec? = null,
+    /** Tempo match speed ratio (`incoming / outgoing`). */
+    val tempoRatio: Double = 1.0,
 ) {
     fun withDecks(outgoing: MixDeck, incoming: MixDeck) = MixTransitionView(
-        outgoing, incoming, outStart, outEnd, inStart, inEnd, beats, beatMarks, fadeOut, fadeIn, bassSwapAt,
+        outgoing, incoming, outStart, outEnd, inStart, inEnd, beats, beatMarks, fadeOut, fadeIn,
+        bassSwapAt, beatSeconds, customSpec, tempoRatio,
     )
 }

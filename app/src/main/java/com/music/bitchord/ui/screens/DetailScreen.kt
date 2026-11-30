@@ -63,6 +63,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,9 +74,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.border
+import androidx.compose.ui.platform.LocalContext
+import com.music.bitchord.playback.smart.CustomMixState
+import com.music.bitchord.playback.smart.CustomMixStore
+import com.music.bitchord.playback.smart.CustomTransitionSpec
+import com.music.bitchord.playback.smart.PlaylistMixSort
+import com.music.bitchord.playback.smart.TrackAnalysis
+import com.music.bitchord.playback.smart.parseCamelotKey
+import com.music.bitchord.playback.smart.sortSongsByBpm
+import com.music.bitchord.playback.smart.sortSongsByCamelot
+import com.music.bitchord.ui.player.PairMixEditorOpener
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -372,11 +389,37 @@ fun DetailScreen(
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    val context = LocalContext.current
+    val isPlaylistMixPage = page.type == BrowseType.PLAYLIST || page.browseId.startsWith("local:playlist:")
+    val customMixState by CustomMixStore.state.collectAsStateWithLifecycle()
+    val playlistMixOn = isPlaylistMixPage && customMixState.playlistMixEnabled[page.browseId] == true
+    val playlistMixSort = if (isPlaylistMixPage) {
+        customMixState.playlistSort[page.browseId] ?: PlaylistMixSort.DEFAULT
+    } else {
+        PlaylistMixSort.DEFAULT
+    }
+    val playlistAnalyses by produceState<Map<String, TrackAnalysis>>(
+        initialValue = emptyMap(),
+        rawSongs,
+        playlistMixOn,
+        playlistMixSort,
+    ) {
+        value = if (!isPlaylistMixPage || (!playlistMixOn && playlistMixSort == PlaylistMixSort.DEFAULT)) {
+            emptyMap()
+        } else {
+            withContext(Dispatchers.IO) { PairMixEditorOpener.loadPlaylistAnalyses(context, rawSongs) }
+        }
+    }
     // A folder keeps its own sort — the one its top bar menu sets — rather
     // than the per-page one a release takes.
     val folderSort = folder?.sort
-    val songs = remember(rawSongs, songSort, folderSort) {
-        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+    val songs = remember(rawSongs, songSort, folderSort, playlistMixSort, playlistAnalyses) {
+        val base = if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+        when (playlistMixSort) {
+            PlaylistMixSort.BPM -> sortSongsByBpm(base) { playlistAnalyses[it.videoId]?.bpm ?: 0.0 }
+            PlaylistMixSort.CAMELOT -> sortSongsByCamelot(base) { playlistAnalyses[it.videoId] ?: TrackAnalysis() }
+            PlaylistMixSort.DEFAULT -> base
+        }
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -600,12 +643,34 @@ fun DetailScreen(
                         fullBleed = fullBleedSleeve,
                         canvas = visibleCanvas,
                         songs = songs,
-                        onPlay = { onPlay(songs) },
-                        onShuffle = { onShuffle(songs) },
+                        onPlay = {
+                            if (playlistMixOn) AppSettings.setSmartFadeEnabled(true)
+                            onPlay(songs)
+                        },
+                        onShuffle = {
+                            if (playlistMixOn) AppSettings.setSmartFadeEnabled(true)
+                            onShuffle(songs)
+                        },
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
+                        showMixBar = isPlaylistMixPage,
+                        mixEnabled = playlistMixOn,
+                        mixSort = playlistMixSort,
+                        onToggleMix = {
+                            val next = !playlistMixOn
+                            CustomMixStore.setPlaylistMixEnabled(page.browseId, next)
+                            if (next) AppSettings.setSmartFadeEnabled(true)
+                        },
+                        onCycleMixSort = {
+                            val nextSort = when (playlistMixSort) {
+                                PlaylistMixSort.DEFAULT -> PlaylistMixSort.BPM
+                                PlaylistMixSort.BPM -> PlaylistMixSort.CAMELOT
+                                PlaylistMixSort.CAMELOT -> PlaylistMixSort.DEFAULT
+                            }
+                            CustomMixStore.setPlaylistSort(page.browseId, nextSort)
+                        },
                     )
                 }
             }
@@ -789,6 +854,7 @@ fun DetailScreen(
                                 song.copy(thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl)
                             },
                             onClick = {
+                                if (playlistMixOn) AppSettings.setSmartFadeEnabled(true)
                                 onSongClick(queue, position)
                             },
                             onLongPress = { onSongLongPress(song) },
@@ -804,7 +870,18 @@ fun DetailScreen(
                             activeTint = palette.accent,
                             searchPlayingStyle = true,
                         )
-                        if (position < matches.lastIndex) {
+                        if (playlistMixOn && position < matches.lastIndex) {
+                            val nextSong = matches[position + 1].value
+                            PlaylistTransitionConnectorRow(
+                                outSong = song,
+                                inSong = nextSong,
+                                outAnalysis = playlistAnalyses[song.videoId],
+                                inAnalysis = playlistAnalyses[nextSong.videoId],
+                                customSpec = customMixState.transitions[CustomTransitionSpec.pairKey(song.videoId, nextSong.videoId)],
+                                palette = palette,
+                                onEdit = { PairMixEditorOpener.openPair(context, song, nextSong) },
+                            )
+                        } else if (position < matches.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(
                                     start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
@@ -936,6 +1013,11 @@ private fun ReleaseHeader(
     onToggleLibrary: (() -> Unit)?,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
+    showMixBar: Boolean = false,
+    mixEnabled: Boolean = false,
+    mixSort: PlaylistMixSort = PlaylistMixSort.DEFAULT,
+    onToggleMix: () -> Unit = {},
+    onCycleMixSort: () -> Unit = {},
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -1187,6 +1269,182 @@ private fun ReleaseHeader(
                         enabled = false,
                     )
                 }
+            }
+            if (showMixBar) {
+                Spacer(Modifier.height(10.dp))
+                PlaylistMixActionRow(
+                    mixEnabled = mixEnabled,
+                    mixSort = mixSort,
+                    palette = palette,
+                    onToggleMix = onToggleMix,
+                    onCycleMixSort = onCycleMixSort,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistMixActionRow(
+    mixEnabled: Boolean,
+    mixSort: PlaylistMixSort,
+    palette: ArtworkPalette,
+    onToggleMix: () -> Unit,
+    onCycleMixSort: () -> Unit,
+) {
+    val mixGreen = Color(0xFF1ED760)
+    Row(
+        modifier = Modifier
+            .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
+            .fillMaxWidth()
+            .padding(horizontal = HEADER_GUTTER),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (mixEnabled) mixGreen else palette.onBackground.copy(alpha = 0.12f))
+                .border(
+                    width = 0.8.dp,
+                    color = if (mixEnabled) mixGreen else palette.onBackground.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(20.dp),
+                )
+                .clickable(onClick = onToggleMix)
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.GraphicEq,
+                contentDescription = null,
+                tint = if (mixEnabled) Color.Black else palette.onBackground,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.playlist_mix_toggle),
+                color = if (mixEnabled) Color.Black else palette.onBackground,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        val sortActive = mixSort != PlaylistMixSort.DEFAULT
+        val sortLabel = when (mixSort) {
+            PlaylistMixSort.DEFAULT -> stringResource(R.string.playlist_sort_default)
+            PlaylistMixSort.BPM -> stringResource(R.string.playlist_sort_bpm)
+            PlaylistMixSort.CAMELOT -> stringResource(R.string.playlist_sort_key)
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (sortActive) mixGreen.copy(alpha = 0.22f) else palette.onBackground.copy(alpha = 0.10f))
+                .border(
+                    width = 0.8.dp,
+                    color = if (sortActive) mixGreen.copy(alpha = 0.8f) else palette.onBackground.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(20.dp),
+                )
+                .clickable(onClick = onCycleMixSort)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SwapVert,
+                contentDescription = null,
+                tint = if (sortActive) mixGreen else palette.onBackgroundVariant,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = sortLabel,
+                color = if (sortActive) Color.White else palette.onBackgroundVariant,
+                fontSize = 12.5.sp,
+                fontWeight = if (sortActive) FontWeight.Bold else FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTransitionConnectorRow(
+    outSong: Song,
+    inSong: Song,
+    outAnalysis: TrackAnalysis?,
+    inAnalysis: TrackAnalysis?,
+    customSpec: CustomTransitionSpec?,
+    palette: ArtworkPalette,
+    onEdit: () -> Unit,
+) {
+    val mixGreen = Color(0xFF1ED760)
+    val outBpm = outAnalysis?.takeIf { it.isUsable && it.bpm > 0 }?.bpm?.roundToInt()
+    val inBpm = inAnalysis?.takeIf { it.isUsable && it.bpm > 0 }?.bpm?.roundToInt()
+    val outKey = outAnalysis?.takeIf { it.isUsable }?.key?.let(::parseCamelotKey)?.code
+    val inKey = inAnalysis?.takeIf { it.isUsable }?.key?.let(::parseCamelotKey)?.code
+    val metaText = buildString {
+        if (outBpm != null || outKey != null) {
+            if (outBpm != null) append("${outBpm}")
+            if (outBpm != null && outKey != null) append("·")
+            if (outKey != null) append(outKey)
+            append(" → ")
+        }
+        if (inBpm != null || inKey != null) {
+            if (inBpm != null) append("${inBpm}")
+            if (inBpm != null && inKey != null) append("·")
+            if (inKey != null) append(inKey)
+        }
+    }
+    val specLabel = if (customSpec != null) {
+        "${customSpec.bars} bars · ${customSpec.preset.name.lowercase().replaceFirstChar { it.uppercase() }}"
+    } else {
+        stringResource(R.string.playlist_mix_auto)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = ROW_DIVIDER_INSET, end = PAGE_GUTTER, top = 2.dp, bottom = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (customSpec != null) {
+                        mixGreen.copy(alpha = 0.16f)
+                    } else {
+                        palette.onBackground.copy(alpha = 0.08f)
+                    },
+                )
+                .border(
+                    width = 0.7.dp,
+                    color = if (customSpec != null) mixGreen.copy(alpha = 0.55f) else palette.divider,
+                    shape = RoundedCornerShape(12.dp),
+                )
+                .clickable(onClick = onEdit)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = stringResource(R.string.playlist_mix_edit_pair),
+                tint = if (customSpec != null) mixGreen else palette.onBackgroundVariant,
+                modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = specLabel,
+                color = if (customSpec != null) mixGreen else palette.onBackgroundVariant,
+                fontSize = 11.5.sp,
+                fontWeight = if (customSpec != null) FontWeight.Bold else FontWeight.Medium,
+            )
+            if (metaText.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = metaText,
+                    color = palette.onBackgroundVariant.copy(alpha = 0.78f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
             }
         }
     }

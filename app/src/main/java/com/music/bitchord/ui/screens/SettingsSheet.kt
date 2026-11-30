@@ -60,6 +60,8 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -97,6 +99,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
@@ -149,7 +152,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.player.LockscreenLyricsActivity
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import com.music.bitchord.ui.components.PillSegmentedControl
@@ -286,6 +293,20 @@ fun SettingsScreen(
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
+    val lockscreenLyricsEnabled by AppSettings.lockscreenLyricsEnabled.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var canDrawOverlays by remember {
+        mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context))
+    }
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canDrawOverlays = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
@@ -1622,6 +1643,51 @@ fun SettingsScreen(
                         },
                         onClick = { AppSettings.setLyricsBlur(!lyricsBlur) },
                     )
+                }
+                val lockscreenLyricsTitle = stringResource(R.string.lockscreen_lyrics_title)
+                row(lockscreenLyricsTitle, "lyrics", "lockscreen", "lock screen", "overlay") {
+                    SettingsRow(
+                        icon = Icons.Rounded.Lock,
+                        title = lockscreenLyricsTitle,
+                        subtitle = stringResource(R.string.lockscreen_lyrics_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = lockscreenLyricsEnabled,
+                                onCheckedChange = AppSettings::setLockscreenLyricsEnabled,
+                            )
+                        },
+                        onClick = { AppSettings.setLockscreenLyricsEnabled(!lockscreenLyricsEnabled) },
+                    )
+                }
+                if (lockscreenLyricsEnabled && !canDrawOverlays && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val overlayTitle = stringResource(R.string.lockscreen_lyrics_overlay_title)
+                    row(overlayTitle, "lyrics", "lockscreen", "permission", "overlay") {
+                        SettingsRow(
+                            icon = SfIcons.Apps,
+                            title = overlayTitle,
+                            subtitle = stringResource(R.string.lockscreen_lyrics_overlay_subtitle),
+                            trailing = { Chevron() },
+                            onClick = {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}"),
+                                )
+                                runCatching { context.startActivity(intent) }
+                            },
+                        )
+                    }
+                }
+                if (lockscreenLyricsEnabled) {
+                    val previewTitle = stringResource(R.string.lockscreen_lyrics_preview)
+                    row(previewTitle, "lyrics", "lockscreen", "preview", "test") {
+                        SettingsRow(
+                            icon = Icons.Rounded.PlayArrow,
+                            title = previewTitle,
+                            subtitle = stringResource(R.string.lockscreen_lyrics_preview_subtitle),
+                            trailing = { Chevron() },
+                            onClick = { LockscreenLyricsActivity.launch(context) },
+                        )
+                    }
                 }
                 val lyricsSourcesTitle = stringResource(R.string.lyrics_sources)
                 row(lyricsSourcesTitle, "lyrics", "lrclib", "musixmatch") {

@@ -1504,4 +1504,19 @@
     <string name="lyrics_share_mute_preview">미리보기 음소거</string>
     <string name="lyrics_share_unmute_preview">미리보기 음소거 해제</string>
     <string name="lyrics_share_exported_silent">오디오 스트림을 사용할 수 없어 소리 없이 내보냈습니다.</string>
+    <string name="playlist_mix_toggle">Mix</string>
+    <string name="playlist_sort_default">Default</string>
+    <string name="playlist_sort_bpm">BPM</string>
+    <string name="playlist_sort_key">Key</string>
+    <string name="playlist_mix_edit_pair">Mix transition</string>
+    <string name="playlist_mix_auto">Auto</string>
+    <string name="playlist_mix_custom">Custom</string>
+    <string name="lockscreen_lyrics_title">잠금 화면 가사</string>
+    <string name="lockscreen_lyrics_subtitle">Show live synced lyrics and frosted player on the lock screen</string>
+    <string name="lockscreen_lyrics_overlay_title">Allow lock screen display</string>
+    <string name="lockscreen_lyrics_overlay_subtitle">Grant display over other apps so lyrics open automatically when locking your screen</string>
+    <string name="lockscreen_lyrics_preview">Preview lock screen lyrics</string>
+    <string name="lockscreen_lyrics_preview_subtitle">Test the lock screen lyrics screen right now</string>
+    <string name="lockscreen_swipe_to_unlock">위로 스와이프하여 잠금 해제</string>
+    <string name="lockscreen_no_lyrics">No synced lyrics for this track</string>
 </resources>

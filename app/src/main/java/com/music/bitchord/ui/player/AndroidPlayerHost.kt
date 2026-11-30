@@ -23,6 +23,7 @@ import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LastPlayerScreen
+import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.playback.MusicOnlyPlayback
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.AudioRouting
@@ -30,6 +31,8 @@ import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.cast.CastController
+import com.music.bitchord.playback.smart.CustomMixStore
+import com.music.bitchord.playback.smart.CustomTransitionSpec
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
@@ -283,6 +286,48 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     @Composable
     override fun PosterStudioSheet(request: PosterStudioRequest, onDismiss: () -> Unit) =
         com.music.bitchord.ui.poster.AndroidPosterStudioDialog(request = request, onDismiss = onDismiss)
+
+    override val customTransitionPreviewSupported: Boolean get() = true
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override val transitionPreviewActive: StateFlow<Boolean>
+        get() = TransitionPreviewPlayer.active
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override val transitionPreviewLoading: StateFlow<Boolean>
+        get() = TransitionPreviewPlayer.loading
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override val transitionPreviewProgress: StateFlow<Float>
+        get() = TransitionPreviewPlayer.progress
+
+    override fun saveCustomTransition(spec: CustomTransitionSpec) =
+        CustomMixStore.saveTransition(spec)
+
+    override fun resetCustomTransition(outId: String, inId: String) =
+        CustomMixStore.resetTransition(outId, inId)
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun toggleTransitionPreview(
+        view: MixTransitionView,
+        draft: CustomTransitionSpec,
+        outStart: Double,
+        outEnd: Double,
+        inStart: Double,
+        inEnd: Double,
+    ) = TransitionPreviewPlayer.toggle(app, view, draft, outStart, outEnd, inStart, inEnd)
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun updateTransitionPreview(
+        draft: CustomTransitionSpec,
+        outStart: Double,
+        outEnd: Double,
+        inStart: Double,
+        inEnd: Double,
+    ) = TransitionPreviewPlayer.updateLive(draft, outStart, outEnd, inStart, inEnd)
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun stopTransitionPreview() = TransitionPreviewPlayer.stop()
 }
 
 /**

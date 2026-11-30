@@ -18,6 +18,7 @@ import com.music.bitchord.data.settings.MixBlend
 import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.playback.AutoMixVisualState
+import com.music.bitchord.playback.smart.CustomTransitionSpec
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -191,7 +192,35 @@ interface PlayerHost {
     /** Launches the full-screen Poster Lagu Studio editor for [request]. */
     @Composable
     fun PosterStudioSheet(request: PosterStudioRequest, onDismiss: () -> Unit) = Unit
+
+    /** Whether live dual-deck transition audio preview is available on this platform. */
+    val customTransitionPreviewSupported: Boolean get() = false
+    val transitionPreviewActive: StateFlow<Boolean> get() = DefaultFalseFlow
+    val transitionPreviewLoading: StateFlow<Boolean> get() = DefaultFalseFlow
+    val transitionPreviewProgress: StateFlow<Float> get() = DefaultZeroFlow
+
+    fun saveCustomTransition(spec: CustomTransitionSpec) {}
+    fun resetCustomTransition(outId: String, inId: String) {}
+    fun toggleTransitionPreview(
+        view: MixTransitionView,
+        draft: CustomTransitionSpec,
+        outStart: Double,
+        outEnd: Double,
+        inStart: Double,
+        inEnd: Double,
+    ) {}
+    fun updateTransitionPreview(
+        draft: CustomTransitionSpec,
+        outStart: Double,
+        outEnd: Double,
+        inStart: Double,
+        inEnd: Double,
+    ) {}
+    fun stopTransitionPreview() {}
 }
+
+private val DefaultFalseFlow = MutableStateFlow(false)
+private val DefaultZeroFlow = MutableStateFlow(0f)
 
 data class PosterStudioRequest(
     val song: Song,
