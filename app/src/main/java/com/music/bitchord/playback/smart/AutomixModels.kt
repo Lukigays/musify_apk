@@ -86,6 +86,7 @@ object AutomixModels {
     private val assetLock = Any()
     @Volatile private var filesDir: File? = null
     @Volatile private var assets: AssetManager? = null
+    private var collectorStarted = false
     private var job: Job? = null
     private var failedAt = 0L
 
@@ -95,11 +96,18 @@ object AutomixModels {
      * network only if an asset is absent.
      */
     fun install(context: Context) {
-        val app = context.applicationContext
+        val shouldStartCollector: Boolean
         synchronized(lock) {
-            if (filesDir != null) return
-            filesDir = app.filesDir
-            assets = app.assets
+            if (filesDir != null && assets != null && collectorStarted) return
+            // Callers include field initializers on Services (e.g. TrackAnalyzer on
+            // PlaybackService), which run before attachBaseContext(); asking for
+            // applicationContext there throws NullPointerException on mBase.
+            val app = runCatching { context.applicationContext }.getOrNull() ?: return
+            if (filesDir == null) filesDir = app.filesDir
+            if (assets == null) assets = app.assets
+            if (filesDir == null) return
+            shouldStartCollector = !collectorStarted
+            collectorStarted = true
         }
         if (ALL.all(::isPresent)) {
             _state.value = State.Ready
@@ -108,11 +116,13 @@ object AutomixModels {
                 ensureFromAssets()
             }
         }
-        scope.launch {
-            AppSettings.smartFadeEnabled.collect { on ->
-                // Switching Automix on is the user asking for it now, so a
-                // recent failure does not hold this attempt back.
-                if (on) request(force = true)
+        if (shouldStartCollector) {
+            scope.launch {
+                AppSettings.smartFadeEnabled.collect { on ->
+                    // Switching Automix on is the user asking for it now, so a
+                    // recent failure does not hold this attempt back.
+                    if (on) request(force = true)
+                }
             }
         }
     }

@@ -69,6 +69,8 @@ class PlaybackPosition {
      */
     var advancing by mutableStateOf(true)
 
+    private val reportLock = Any()
+
     /**
      * Records a reading of the playhead and when it was taken. Pass
      * [sampledAtNanos] when the reading was made somewhere else and handed over
@@ -77,11 +79,13 @@ class PlaybackPosition {
      */
     fun report(positionMs: Long, sampledAtNanos: Long = System.nanoTime(), isPlaying: Boolean? = null) {
         // An observer still running in paused UI state must see that a new sample is already playing.
-        Snapshot.withMutableSnapshot {
-            this.positionMs = positionMs
-            this.sampledAtNanos = sampledAtNanos
-            this.isPlaying = isPlaying
-            sampledSeeks = seeks
+        synchronized(reportLock) {
+            Snapshot.withMutableSnapshot {
+                this.positionMs = positionMs
+                this.sampledAtNanos = sampledAtNanos
+                this.isPlaying = isPlaying
+                sampledSeeks = seeks
+            }
         }
     }
 }

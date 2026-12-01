@@ -24,6 +24,7 @@
 package com.music.bitchord.playback.smart
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.media.MediaDataSource
 import android.net.Uri
 import android.os.Build
@@ -86,7 +87,12 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // this; with no sink they went nowhere on the phone, which is how a
         // beat model that found nothing went unnoticed.
         AnalysisLog.install { message, error -> Log.w(TAG, message, error) }
-        AutomixModels.install(context)
+        // TrackAnalyzer is a field initializer on PlaybackService, so init runs
+        // before attachBaseContext(); defer AutomixModels.install until a real
+        // base context is attached.
+        if (context !is ContextWrapper || context.baseContext != null) {
+            AutomixModels.install(context)
+        }
     }
 
     /**
