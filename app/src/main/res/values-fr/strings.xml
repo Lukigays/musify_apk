@@ -1492,6 +1492,11 @@
     <string name="lyrics_share_mute_preview">Couper le son de l’aperçu</string>
     <string name="lyrics_share_unmute_preview">Activer le son de l’aperçu</string>
     <string name="lyrics_share_exported_silent">Le flux audio était indisponible ; le clip a été exporté sans son.</string>
+    <string name="lyrics_share_duration_label">Durée du clip</string>
+    <string name="lyrics_share_duration_picked">Sélection</string>
+    <string name="lyrics_share_effect_label">Effet audio</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

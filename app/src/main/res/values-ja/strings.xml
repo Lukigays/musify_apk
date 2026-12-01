@@ -1467,6 +1467,11 @@
     <string name="lyrics_share_mute_preview">プレビューをミュート</string>
     <string name="lyrics_share_unmute_preview">プレビューをミュート解除</string>
     <string name="lyrics_share_exported_silent">オーディオストリームを利用できなかったため、無音で書き出されました。</string>
+    <string name="lyrics_share_duration_label">クリップの長さ</string>
+    <string name="lyrics_share_duration_picked">選択済み</string>
+    <string name="lyrics_share_effect_label">オーディオ効果</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

@@ -1530,6 +1530,11 @@
     <string name="lyrics_share_mute_preview">Wycisz podgląd</string>
     <string name="lyrics_share_unmute_preview">Włącz dźwięk podglądu</string>
     <string name="lyrics_share_exported_silent">Strumień audio był niedostępny, więc klip wyeksportowano bez dźwięku.</string>
+    <string name="lyrics_share_duration_label">Czas klipu</string>
+    <string name="lyrics_share_duration_picked">Wybrane</string>
+    <string name="lyrics_share_effect_label">Efekt dźwiękowy</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

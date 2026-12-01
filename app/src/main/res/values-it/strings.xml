@@ -1492,6 +1492,11 @@
     <string name="lyrics_share_mute_preview">Disattiva audio anteprima</string>
     <string name="lyrics_share_unmute_preview">Attiva audio anteprima</string>
     <string name="lyrics_share_exported_silent">Il flusso audio non era disponibile, quindi la clip è stata esportata senza audio.</string>
+    <string name="lyrics_share_duration_label">Durata clip</string>
+    <string name="lyrics_share_duration_picked">Scelto</string>
+    <string name="lyrics_share_effect_label">Effetto audio</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

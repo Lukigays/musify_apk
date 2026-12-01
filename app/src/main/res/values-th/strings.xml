@@ -1467,6 +1467,11 @@
     <string name="lyrics_share_mute_preview">ปิดเสียงตัวอย่าง</string>
     <string name="lyrics_share_unmute_preview">เปิดเสียงตัวอย่าง</string>
     <string name="lyrics_share_exported_silent">ไม่พบสตรีมเสียง จึงส่งออกคลิปโดยไม่มีเสียง</string>
+    <string name="lyrics_share_duration_label">ความยาวคลิป</string>
+    <string name="lyrics_share_duration_picked">ที่เลือก</string>
+    <string name="lyrics_share_effect_label">เอฟเฟกต์เสียง</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

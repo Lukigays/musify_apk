@@ -1491,6 +1491,11 @@
     <string name="lyrics_share_mute_preview">Önizlemeyi sessize al</string>
     <string name="lyrics_share_unmute_preview">Önizleme sesini aç</string>
     <string name="lyrics_share_exported_silent">Ses akışı kullanılamadığı için klip sessiz dışa aktarıldı.</string>
+    <string name="lyrics_share_duration_label">Klip süresi</string>
+    <string name="lyrics_share_duration_picked">Seçilen</string>
+    <string name="lyrics_share_effect_label">Ses efekti</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

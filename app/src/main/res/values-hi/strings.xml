@@ -1491,6 +1491,11 @@
     <string name="lyrics_share_mute_preview">प्रीव्यू म्यूट करें</string>
     <string name="lyrics_share_unmute_preview">प्रीव्यू अनम्यूट करें</string>
     <string name="lyrics_share_exported_silent">ऑडियो स्ट्रीम उपलब्ध नहीं थी, इसलिए क्लिप बिना आवाज़ के एक्सपोर्ट की गई।</string>
+    <string name="lyrics_share_duration_label">क्लिप की अवधि</string>
+    <string name="lyrics_share_duration_picked">चुना हुआ</string>
+    <string name="lyrics_share_effect_label">ऑडियो इफ़ेक्ट</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

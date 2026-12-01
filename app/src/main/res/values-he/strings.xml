@@ -1495,6 +1495,11 @@
     <string name="lyrics_share_mute_preview">השתקת תצוגה מקדימה</string>
     <string name="lyrics_share_unmute_preview">ביטול השתקת תצוגה מקדימה</string>
     <string name="lyrics_share_exported_silent">זרם השמע לא היה זמין, ולכן הקליפ יוצא ללא קול.</string>
+    <string name="lyrics_share_duration_label">אורך הקליפ</string>
+    <string name="lyrics_share_duration_picked">נבחר</string>
+    <string name="lyrics_share_effect_label">אפקט שמע</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>
