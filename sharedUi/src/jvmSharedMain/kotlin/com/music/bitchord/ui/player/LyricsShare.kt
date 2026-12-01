@@ -530,7 +530,7 @@ internal fun buildAllShareLines(
  * Slices [LyricsShareRequest.allLines] anchored around [LyricsShareRequest.anchorIndex] to fill
  * [targetDurationMs] (clamped safely to track bounds), returning the updated [LyricsShareRequest].
  */
-internal fun LyricsShareRequest.forVideoDuration(targetDurationMs: Long): LyricsShareRequest {
+fun LyricsShareRequest.forVideoDuration(targetDurationMs: Long): LyricsShareRequest {
     if (allLines.isEmpty()) return this
     val validPositions = allLines.indices.filter { idx ->
         val line = allLines[idx]
@@ -606,7 +606,7 @@ internal fun LyricsShareRequest.forVideoDuration(targetDurationMs: Long): Lyrics
 /**
  * Caps a manually-picked selection neatly within [SHARE_CARD_CHAR_BUDGET] for static Image PNGs.
  */
-internal fun LyricsShareRequest.forImageCard(): LyricsShareRequest {
+fun LyricsShareRequest.forImageCard(): LyricsShareRequest {
     var taken = 0
     val kept = buildList {
         for (line in lines) {

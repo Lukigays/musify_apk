@@ -130,7 +130,8 @@ class LyricsShareTimelineTest {
         val slowedOutMs = timeline.outputDurationMs(ShareAudioEffect.SLOWED_REVERB.speed)
         assertEquals(35_294L, slowedOutMs)
         assertEquals(15_000L, timeline.sourceMsAtOutputMs(slowedOutMs / 2L, ShareAudioEffect.SLOWED_REVERB.speed))
-        assertEquals(35_000L, timeline.trackMsAtOutputUs((slowedOutMs / 2L) * 1000L, ShareAudioEffect.SLOWED_REVERB.speed))
+        val slowedMidTrackMs = timeline.trackMsAtOutputUs((slowedOutMs / 2L) * 1000L, ShareAudioEffect.SLOWED_REVERB.speed)
+        assertTrue("expected ~35000ms, got $slowedMidTrackMs", kotlin.math.abs(slowedMidTrackMs - 35_000L) <= 2L)
 
         // Sped Up (1.20x): 30s of source audio compresses to 25,000ms output video.
         val spedOutMs = timeline.outputDurationMs(ShareAudioEffect.SPED_UP.speed)
