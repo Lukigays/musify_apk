@@ -238,4 +238,6 @@
     <string name="mix_fx_highpass">High-pass filter</string>
     <string name="mix_fx_echo">Echo out</string>
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
+    <string name="search_a_song">搜尋歌曲</string>
+    <string name="search_a_song_subtitle">播放附近音樂，或哼唱、吹口哨、演唱約 10–15 秒</string>
 </resources>

@@ -664,6 +664,17 @@ object AppSettings {
     val signatureApiEnabled = MutableStateFlow(false)
     val signatureApiUrl = MutableStateFlow("")
 
+    /** Optional user-supplied ACRCloud project keys for hum/whistle recognition. */
+    val acrCloudEnabled = MutableStateFlow(false)
+    val acrCloudHost = MutableStateFlow("")
+    val acrCloudAccessKey = MutableStateFlow("")
+    val acrCloudAccessSecret = MutableStateFlow("")
+
+    val hasValidAcrCloudConfig: Boolean
+        get() = acrCloudHost.value.contains('.') &&
+            acrCloudAccessKey.value.isNotBlank() &&
+            acrCloudAccessSecret.value.isNotBlank()
+
     /**
      * Blows the player's cover art out to a full-bleed banner running off the
      * top of the screen, rather than sitting it in a square card.
@@ -1208,6 +1219,10 @@ object AppSettings {
         updateEffectiveSpotifyCanvasSettings()
         signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
+        acrCloudEnabled.value = prefs.getBoolean(KEY_ACRCLOUD_ENABLED, false)
+        acrCloudHost.value = prefs.getString(KEY_ACRCLOUD_HOST, "").orEmpty()
+        acrCloudAccessKey.value = prefs.getString(KEY_ACRCLOUD_ACCESS_KEY, "").orEmpty()
+        acrCloudAccessSecret.value = prefs.getString(KEY_ACRCLOUD_ACCESS_SECRET, "").orEmpty()
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
@@ -1999,6 +2014,29 @@ object AppSettings {
         prefs.edit().putString(KEY_SIGNATURE_API_URL, normalized).apply()
     }
 
+    fun setAcrCloudEnabled(value: Boolean) {
+        acrCloudEnabled.value = value
+        prefs.edit().putBoolean(KEY_ACRCLOUD_ENABLED, value).apply()
+    }
+
+    fun setAcrCloudHost(value: String) {
+        val trimmed = value.trim()
+        acrCloudHost.value = trimmed
+        prefs.edit().putString(KEY_ACRCLOUD_HOST, trimmed).apply()
+    }
+
+    fun setAcrCloudAccessKey(value: String) {
+        val trimmed = value.trim()
+        acrCloudAccessKey.value = trimmed
+        prefs.edit().putString(KEY_ACRCLOUD_ACCESS_KEY, trimmed).apply()
+    }
+
+    fun setAcrCloudAccessSecret(value: String) {
+        val trimmed = value.trim()
+        acrCloudAccessSecret.value = trimmed
+        prefs.edit().putString(KEY_ACRCLOUD_ACCESS_SECRET, trimmed).apply()
+    }
+
     fun setFullBleedArtwork(value: Boolean) {
         fullBleedArtwork.value = value
         prefs.edit().putBoolean(KEY_FULL_BLEED_ARTWORK, value).apply()
@@ -2643,6 +2681,10 @@ object AppSettings {
     private const val KEY_PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
+    private const val KEY_ACRCLOUD_ENABLED = "acrcloud_enabled"
+    private const val KEY_ACRCLOUD_HOST = "acrcloud_host"
+    private const val KEY_ACRCLOUD_ACCESS_KEY = "acrcloud_access_key"
+    private const val KEY_ACRCLOUD_ACCESS_SECRET = "acrcloud_access_secret"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"

@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.audio.MelodySignatureStore
 import com.music.bitchord.wear.WatchInstaller
 import android.content.Context
 import androidx.annotation.StringRes
@@ -103,6 +104,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -288,6 +290,10 @@ fun SettingsScreen(
     val canvasOverCellular by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
     val signatureApiEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
     val signatureApiUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
+    val acrCloudEnabled by AppSettings.acrCloudEnabled.collectAsStateWithLifecycle()
+    val acrCloudHost by AppSettings.acrCloudHost.collectAsStateWithLifecycle()
+    val acrCloudAccessKey by AppSettings.acrCloudAccessKey.collectAsStateWithLifecycle()
+    val acrCloudAccessSecret by AppSettings.acrCloudAccessSecret.collectAsStateWithLifecycle()
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
@@ -457,6 +463,9 @@ fun SettingsScreen(
     }
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
     var showLastfmLoginDialog by remember { mutableStateOf(false) }
+    var showAcrCloudDialog by remember { mutableStateOf(false) }
+    val melodyStore = remember { MelodySignatureStore() }
+    var cachedMelodyCount by remember { mutableIntStateOf(melodyStore.size) }
     val scrobbleScope = rememberCoroutineScope()
 
     val version = remember(context) {
@@ -2129,6 +2138,73 @@ fun SettingsScreen(
                     onClick = { AppSettings.setShowNerdStats(!nerdStats) },
                 )
             }
+            val acrCloudTitle = stringResource(R.string.acrcloud_settings_title)
+            row(acrCloudTitle, "shazam", "acrcloud", "hum", "whistle", "sing", "recogni", "search a song", "telusuri") {
+                SettingsRow(
+                    icon = SfIcons.GraphicEq,
+                    title = acrCloudTitle,
+                    subtitle = stringResource(R.string.acrcloud_settings_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = acrCloudEnabled,
+                            onCheckedChange = { enabled ->
+                                AppSettings.setAcrCloudEnabled(enabled)
+                                if (enabled && !AppSettings.hasValidAcrCloudConfig) {
+                                    showAcrCloudDialog = true
+                                }
+                            },
+                        )
+                    },
+                    onClick = {
+                        val next = !acrCloudEnabled
+                        AppSettings.setAcrCloudEnabled(next)
+                        if (next && !AppSettings.hasValidAcrCloudConfig) {
+                            showAcrCloudDialog = true
+                        }
+                    },
+                )
+            }
+            if (acrCloudEnabled) {
+                val acrCredentialsTitle = stringResource(R.string.acrcloud_credentials_title)
+                row(acrCredentialsTitle, "acrcloud", "key", "host", "secret", divided = false) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAcrCloudDialog = true }
+                            .padding(start = ROW_INSET, end = ROW_INSET, top = 4.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (AppSettings.hasValidAcrCloudConfig) {
+                                acrCloudHost
+                            } else {
+                                stringResource(R.string.acrcloud_credentials_unconfigured)
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Chevron()
+                    }
+                }
+            }
+            if (cachedMelodyCount > 0) {
+                val clearMelodiesTitle = stringResource(R.string.melody_cache_clear_title)
+                row(clearMelodiesTitle, "melody", "hum", "cache", "recogni") {
+                    SettingsRow(
+                        icon = SfIcons.DeleteSweep,
+                        title = clearMelodiesTitle,
+                        subtitle = stringResource(R.string.melody_cache_count, cachedMelodyCount),
+                        onClick = {
+                            melodyStore.clear()
+                            cachedMelodyCount = melodyStore.size
+                            Toast.makeText(context, context.getString(R.string.melody_cache_cleared), Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            }
             val appIconTitle = stringResource(R.string.app_icon)
             row(appIconTitle, "icon", "launcher", "logo") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
@@ -2473,6 +2549,64 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLastfmLoginDialog = false }, enabled = !lastfmLoading) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showAcrCloudDialog) {
+        var hostInput by remember { mutableStateOf(acrCloudHost) }
+        var keyInput by remember { mutableStateOf(acrCloudAccessKey) }
+        var secretInput by remember { mutableStateOf(acrCloudAccessSecret) }
+        AlertDialog(
+            onDismissRequest = { showAcrCloudDialog = false },
+            title = { Text(stringResource(R.string.acrcloud_credentials_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.acrcloud_credentials_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = hostInput,
+                        onValueChange = { hostInput = it },
+                        label = { Text(stringResource(R.string.acrcloud_host_label)) },
+                        placeholder = { Text("identify-ap-southeast-1.acrcloud.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text(stringResource(R.string.acrcloud_key_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = secretInput,
+                        onValueChange = { secretInput = it },
+                        label = { Text(stringResource(R.string.acrcloud_secret_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        AppSettings.setAcrCloudHost(hostInput)
+                        AppSettings.setAcrCloudAccessKey(keyInput)
+                        AppSettings.setAcrCloudAccessSecret(secretInput)
+                        showAcrCloudDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAcrCloudDialog = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
