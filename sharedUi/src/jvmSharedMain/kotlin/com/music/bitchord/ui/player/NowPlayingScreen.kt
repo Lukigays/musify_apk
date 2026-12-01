@@ -957,6 +957,7 @@ fun NowPlayingScreen(
     posterStudioOpen: Boolean = false,
     onDismissPosterStudio: () -> Unit = {},
     shareLyricsTrigger: Int = 0,
+    onShareLyricsConsumed: () -> Unit = {},
     /** The width of the window the player is in — see [fullBleedArtworkAvailable]. */
     windowWidth: Dp,
     /**
@@ -1324,22 +1325,28 @@ fun NowPlayingScreen(
             }
         },
     )
+    val currentOnShareLyricsConsumed by rememberUpdatedState(onShareLyricsConsumed)
     LaunchedEffect(shareLyricsTrigger) {
-        if (shareLyricsTrigger <= 0 || !lyricsShareEnabled) return@LaunchedEffect
-        val source = lyrics ?: return@LaunchedEffect
-        val backdrop = runCatching { backdropLayer.toImageBitmap() }.getOrNull()
-        val quick = quickLyricsShareRequest(
-            song = song,
-            lines = source,
-            subLines = lyricsTranslation.subLines,
-            artworkUrl = remoteArt,
-            backdrop = backdrop,
-            durationMs = durationMs,
-            currentPositionMs = position.positionMs,
-        )
-        if (quick != null) {
-            if (lyricPicker.picking) lyricPicker.cancel()
-            lyricsShare = quick
+        if (shareLyricsTrigger <= 0) return@LaunchedEffect
+        try {
+            if (!lyricsShareEnabled) return@LaunchedEffect
+            val source = lyrics ?: return@LaunchedEffect
+            val backdrop = runCatching { backdropLayer.toImageBitmap() }.getOrNull()
+            val quick = quickLyricsShareRequest(
+                song = song,
+                lines = source,
+                subLines = lyricsTranslation.subLines,
+                artworkUrl = remoteArt,
+                backdrop = backdrop,
+                durationMs = durationMs,
+                currentPositionMs = position.positionMs,
+            )
+            if (quick != null) {
+                if (lyricPicker.picking) lyricPicker.cancel()
+                lyricsShare = quick
+            }
+        } finally {
+            currentOnShareLyricsConsumed()
         }
     }
     // Pause main playback cleanly while the Share Lyrics Video sheet auditions
