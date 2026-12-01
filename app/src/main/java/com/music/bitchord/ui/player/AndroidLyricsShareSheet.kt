@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.player
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
@@ -10,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +59,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +69,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.music.bitchord.R
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -87,6 +95,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 
 /**
  * The picked lines, drawn, with live synced audio preview and Video / Image
@@ -147,9 +156,42 @@ internal fun AndroidLyricsShareSheet(
     var asVideo by remember(request) { mutableStateOf(true) }
     var previewMuted by remember(request) { mutableStateOf(false) }
 
-    val timeline = remember(request, bestPartMs) { buildShareTimeline(request, bestPartMs) }
-    val videoPossible = timeline != null || clips.isNotEmpty()
+    val durationOptions = remember(request) {
+        when {
+            request.allLines.isEmpty() -> emptyList()
+            request.fromQuickShare -> listOf<Int?>(15, 30, 45, 60)
+            else -> listOf<Int?>(null, 15, 30, 45, 60)
+        }
+    }
+    var selectedDurationSec by remember(request) {
+        mutableStateOf<Int?>(
+            when {
+                request.allLines.isEmpty() -> null
+                request.fromQuickShare -> DEFAULT_QUICK_CLIP_SEC
+                else -> null
+            },
+        )
+    }
+    var audioEffect by remember(request) {
+        mutableStateOf(ShareAudioEffect.fromVarispeedPreset(AppSettings.varispeedPreset.value))
+    }
+
+    val videoPossible = remember(request, bestPartMs, clips) {
+        clips.isNotEmpty() || buildShareTimeline(request, bestPartMs) != null
+    }
     val isVideo = asVideo && videoPossible
+    val targetDurationMs = selectedDurationSec?.let { it * 1_000L }
+    val activeRequest = remember(request, isVideo, targetDurationMs) {
+        when {
+            !isVideo -> if (request.fromQuickShare) request else request.forImageCard()
+            targetDurationMs != null && request.allLines.isNotEmpty() ->
+                request.forVideoDuration(targetDurationMs)
+            else -> request
+        }
+    }
+    val timeline = remember(activeRequest, bestPartMs, targetDurationMs) {
+        buildShareTimeline(activeRequest, bestPartMs, targetDurationMs)
+    }
 
     // If user switches to Image while on a motion-only Canvas clip, fall back to Cover Blur.
     LaunchedEffect(isVideo) {
@@ -166,17 +208,31 @@ internal fun AndroidLyricsShareSheet(
     var exporting by remember(request) { mutableStateOf(false) }
     var exported by remember(request) { mutableStateOf<Pair<Any, ShareVideoExportResult>?>(null) }
 
-    // Live audio preview synced to the share timeline; released during export
-    // so hardware audio decoders stay free for Transformer.
+    // Live audio preview synced to the share timeline with active audio effect;
+    // released during export so hardware audio decoders stay free for Transformer.
     var previewPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
+    var previewReverb by remember { mutableStateOf<ShareReverbAudioProcessor?>(null) }
     var sourceIndex by remember(audioSources, timeline) { mutableIntStateOf(0) }
     DisposableEffect(audioSources, sourceIndex, timeline, isVideo, exporting) {
         val src = audioSources.getOrNull(sourceIndex)
         if (!isVideo || exporting || timeline == null || src == null) {
             previewPlayer = null
+            previewReverb = null
             onDispose { }
         } else {
-            val player = ExoPlayer.Builder(context).build().apply {
+            val reverb = ShareReverbAudioProcessor(audioEffect.reverb)
+            val renderers = object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    ctx: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): AudioSink = DefaultAudioSink.Builder(ctx)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioProcessors(arrayOf(reverb))
+                    .build()
+            }
+            val player = ExoPlayer.Builder(context, renderers).build().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
@@ -201,6 +257,7 @@ internal fun AndroidLyricsShareSheet(
                 setMediaSources(mediaSources, true)
                 repeatMode = Player.REPEAT_MODE_ALL
                 volume = if (previewMuted) 0f else 1f
+                playbackParameters = audioEffect.playbackParameters
                 playWhenReady = true
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
@@ -211,9 +268,11 @@ internal fun AndroidLyricsShareSheet(
                 })
                 prepare()
             }
+            previewReverb = reverb
             previewPlayer = player
             onDispose {
                 previewPlayer = null
+                previewReverb = null
                 player.release()
             }
         }
@@ -221,9 +280,13 @@ internal fun AndroidLyricsShareSheet(
     LaunchedEffect(previewPlayer, previewMuted) {
         previewPlayer?.volume = if (previewMuted) 0f else 1f
     }
+    LaunchedEffect(previewPlayer, previewReverb, audioEffect) {
+        previewReverb?.wetMix = audioEffect.reverb
+        previewPlayer?.playbackParameters = audioEffect.playbackParameters
+    }
 
     var painter by remember(request) { mutableStateOf<LyricsCardPainter?>(null) }
-    LaunchedEffect(request, style, story, showLogo, background, isVideo) {
+    LaunchedEffect(activeRequest, style, story, showLogo, background, isVideo) {
         image = null
         painter = null
         failed = false
@@ -232,7 +295,7 @@ internal fun AndroidLyricsShareSheet(
         runCatching {
             val paint = lyricsCardPainter(
                 context = context,
-                card = request,
+                card = activeRequest,
                 story = story,
                 showLogo = showLogo,
                 transparent = clip != null,
@@ -245,13 +308,23 @@ internal fun AndroidLyricsShareSheet(
     }
 
     suspend fun videoFile(): ShareVideoExportResult? {
-        val look = listOf(style, background, clip, story, showLogo)
+        val look = listOf(
+            style,
+            background,
+            clip,
+            story,
+            showLogo,
+            audioEffect,
+            targetDurationMs,
+            activeRequest,
+            timeline?.segments,
+        )
         exported?.takeIf { it.first == look && it.second.file.exists() }?.let { return it.second }
         exporting = true
         return try {
             val overlay = lyricsCardPainter(
                 context = context,
-                card = request,
+                card = activeRequest,
                 story = story,
                 showLogo = showLogo,
                 transparent = true,
@@ -260,11 +333,15 @@ internal fun AndroidLyricsShareSheet(
             )
             exportLyricsVideo(
                 context = context,
-                request = request,
+                request = activeRequest,
                 clip = clip,
                 painter = overlay,
                 portrait = story,
                 blurredCoverBackdrop = background.blurredCover,
+                effect = audioEffect,
+                targetDurationMs = targetDurationMs,
+                resolvedAudioSources = audioSources,
+                precomputedBestPartMs = bestPartMs,
             )?.also { exported = look to it }
         } finally {
             exporting = false
@@ -370,8 +447,33 @@ internal fun AndroidLyricsShareSheet(
                         card = bitmap,
                         timeline = timeline.takeIf { isVideo },
                         previewPlayer = previewPlayer,
+                        speed = audioEffect.speed,
                         modifier = Modifier.matchParentSize(),
                     )
+                    if (isVideo && timeline != null && !exporting) {
+                        val durationText = formatClipDuration(timeline.outputDurationMs(audioEffect.speed))
+                        val badgeLabel = if (audioEffect == ShareAudioEffect.ORIGINAL) {
+                            durationText
+                        } else {
+                            "$durationText · ${stringResource(audioEffect.label)}"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(10.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     if (isVideo && timeline != null && audioSources.isNotEmpty() && !exporting) {
                         MutePreviewButton(
                             muted = previewMuted,
@@ -385,6 +487,55 @@ internal fun AndroidLyricsShareSheet(
                         )
                     }
                     if (exporting) ExportSpinner()
+                }
+            }
+
+            if (isVideo) {
+                if (durationOptions.size >= 2) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.lyrics_share_duration_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                        SegmentedControl(
+                            options = durationOptions.map { sec ->
+                                if (sec == null) {
+                                    stringResource(R.string.lyrics_share_duration_picked)
+                                } else {
+                                    stringResource(R.string.lyrics_share_duration_seconds, sec)
+                                }
+                            },
+                            selectedIndex = durationOptions.indexOf(selectedDurationSec).coerceAtLeast(0),
+                            onSelect = { index ->
+                                haptics.play(Haptic.Tap)
+                                selectedDurationSec = durationOptions[index]
+                            },
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.lyrics_share_effect_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                    AudioEffectStrip(
+                        selected = audioEffect,
+                        onSelect = { chosen ->
+                            haptics.play(Haptic.Tap)
+                            audioEffect = chosen
+                        },
+                    )
                 }
             }
 
@@ -579,11 +730,52 @@ private fun ExportSpinner() {
 }
 
 @Composable
+private fun AudioEffectStrip(
+    selected: ShareAudioEffect,
+    onSelect: (ShareAudioEffect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp),
+    ) {
+        items(ShareAudioEffect.entries) { effect ->
+            val isSelected = effect == selected
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isSelected) Color.White else PlainFill)
+                    .clickable(role = Role.Button) { onSelect(effect) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(effect.label),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) Color(0xFF121212) else Color.White.copy(alpha = 0.9f),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private fun formatClipDuration(durationMs: Long): String {
+    val totalSec = ((durationMs + 499L) / 1000L).coerceAtLeast(1L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.ROOT, "%d:%02d", mins, secs)
+}
+
+@Composable
 private fun CardPreview(
     painter: LyricsCardPainter?,
     card: Bitmap,
     timeline: ShareTimeline?,
     previewPlayer: Player?,
+    speed: Float = 1.0f,
     modifier: Modifier,
 ) {
     val description = stringResource(R.string.your_lyrics_card)
@@ -600,9 +792,12 @@ private fun CardPreview(
             }
         }
     }
-    var outputMs by remember(painter, timeline) { mutableLongStateOf(0L) }
-    LaunchedEffect(painter, timeline, previewPlayer) {
-        val length = (timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L)
+    val outputDurationMs = remember(timeline, speed) { timeline.outputDurationMs(speed) }
+    var sourceMs by remember(painter, timeline) { mutableLongStateOf(0L) }
+    var videoMs by remember(painter, timeline) { mutableLongStateOf(0L) }
+    LaunchedEffect(painter, timeline, previewPlayer, speed, outputDurationMs) {
+        val loopLength = (outputDurationMs + PREVIEW_REST_MS).coerceAtLeast(1L)
+        val safeSpeed = speed.takeIf { it.isFinite() && it > 0.05f } ?: 1f
         var fallbackStart = withFrameMillis { it }
         while (true) {
             withFrameMillis { now ->
@@ -612,16 +807,21 @@ private fun CardPreview(
                     val (segStart, segEnd) = timeline.segments[idx]
                     val segLen = (segEnd - segStart).coerceAtLeast(1L)
                     val pos = player.currentPosition.coerceIn(0L, segLen)
-                    outputMs = segmentOffsetsMs.getOrElse(idx) { 0L } + pos
-                    fallbackStart = now - outputMs
+                    val src = segmentOffsetsMs.getOrElse(idx) { 0L } + pos
+                    sourceMs = src
+                    val vid = (src / safeSpeed.toDouble()).toLong().coerceAtLeast(0L)
+                    videoMs = vid
+                    fallbackStart = now - vid
                 } else {
-                    outputMs = (now - fallbackStart) % length
+                    val vid = (now - fallbackStart) % loopLength
+                    videoMs = vid
+                    sourceMs = timeline.sourceMsAtOutputMs(vid, safeSpeed)
                 }
             }
         }
     }
     Canvas(modifier.semantics { contentDescription = description }) {
-        val at = timeline.trackMsAt(outputMs * 1000L)
+        val at = timeline.trackMsAt(sourceMs * 1000L)
         val scale = size.width / painter.width
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
@@ -630,15 +830,17 @@ private fun CardPreview(
             painter.drawOn(
                 canvas = native,
                 positionMs = at,
-                outputMs = outputMs,
+                outputMs = videoMs,
                 clipDurationMs = timeline.durationMs,
                 syntheticWindows = timeline.windows.takeIf { timeline.isSynthetic },
+                timelineMs = sourceMs,
             )
             native.restore()
         }
     }
 }
 
+private const val DEFAULT_QUICK_CLIP_SEC = 30
 private const val DRAWER_SCREEN_SHARE = 0.92f
 private const val PREVIEW_SCREEN_SHARE = 0.34f
 private const val PREVIEW_REST_MS = 1_200L

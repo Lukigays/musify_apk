@@ -1467,6 +1467,11 @@
     <string name="lyrics_share_mute_preview">Bisukan pratinjau</string>
     <string name="lyrics_share_unmute_preview">Bunyikan pratinjau</string>
     <string name="lyrics_share_exported_silent">Stream audio tidak tersedia, jadi klip diekspor tanpa suara.</string>
+    <string name="lyrics_share_duration_label">Durasi klip</string>
+    <string name="lyrics_share_duration_picked">Pilihan</string>
+    <string name="lyrics_share_effect_label">Efek audio</string>
+    <string name="lyrics_share_effect_slowed">Slowed</string>
+    <string name="lyrics_share_effect_reverb">Reverb</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_sort_default">Default</string>
     <string name="playlist_sort_bpm">BPM</string>

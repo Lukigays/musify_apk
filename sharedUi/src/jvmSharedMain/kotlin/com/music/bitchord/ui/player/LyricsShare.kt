@@ -43,6 +43,7 @@ import com.music.bitchord.sharedui.resources.share
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -94,19 +95,28 @@ data class LyricsShareRequest(
     val durationMs: Long = 0L,
     /** Current playback position in ms when the share was triggered. */
     val currentPositionMs: Long = 0L,
+    /** Full song lines with timings & sub-lines so Video mode can extend clip duration up to 60s+. */
+    val allLines: List<LyricsShareLine> = emptyList(),
+    /** Index inside [allLines] matching the opening line of [lines]. */
+    val anchorIndex: Int = 0,
+    /** True when created via the one-tap "Share lyrics video" flow. */
+    val fromQuickShare: Boolean = false,
 )
 
 /**
- * How much text one card is allowed to hold: the picked words, in characters.
+ * How much text one static quote card is allowed to hold: the picked words, in characters.
  *
  * About five short lines — the point where the size ladder still lands near its
  * top rung and the type stays big enough to read in a chat without pinching.
- * Past it the only ways to keep going would be to shrink the type or to grow
- * the card past the 9:16 it is meant to be, so the player stops the pick
- * instead: the line is not added, and the bar says why. Nothing already picked
- * is ever dropped.
  */
 const val SHARE_CARD_CHAR_BUDGET = 250
+
+/**
+ * Extended character budget for manual line picking / scrolling lyrics videos,
+ * where Glass and Classic cards scroll smoothly inside their viewport across
+ * longer verses (up to ~60s).
+ */
+const val SHARE_VIDEO_CHAR_BUDGET = 900
 
 /**
  * Whether a line of [text] can still join a card already holding [taken]
@@ -120,6 +130,10 @@ const val SHARE_CARD_CHAR_BUDGET = 250
  */
 fun fitsOnCard(taken: Int, text: String?): Boolean =
     taken + (text?.length ?: 0) <= SHARE_CARD_CHAR_BUDGET
+
+/** Extended line-picking budget allowing multi-verse lyrics videos up to 60s+. */
+fun fitsInShareVideo(taken: Int, text: String?): Boolean =
+    taken + (text?.length ?: 0) <= SHARE_VIDEO_CHAR_BUDGET
 
 /**
  * Whether lines can be put on a card at all here.
@@ -215,7 +229,7 @@ internal fun rememberLyricsPicker(
                 overBudget = false
             }
 
-            fitsOnCard(usedChars(), text) -> {
+            fitsInShareVideo(usedChars(), text) -> {
                 picks = picks + index
                 overBudget = false
             }
@@ -293,6 +307,8 @@ internal fun rememberLyricsPicker(
         // An empty pick draws nothing worth sending, so it is simply left alone
         // rather than putting an empty card on screen to be dismissed.
         if (picked.isNotEmpty()) {
+            val (allShareLines, sourceToAllIdx) = buildAllShareLines(source, subLines, synced)
+            val anchor = chosen.firstOrNull()?.let { sourceToAllIdx[it] } ?: 0
             onCard(
                 LyricsShareRequest(
                     song = song,
@@ -300,6 +316,9 @@ internal fun rememberLyricsPicker(
                     lines = picked,
                     durationMs = durationMs,
                     currentPositionMs = currentPositionMs(),
+                    allLines = allShareLines,
+                    anchorIndex = anchor,
+                    fromQuickShare = false,
                 ),
             )
         }
@@ -466,12 +485,153 @@ private const val SHARE_LINE_FALLBACK_MS = 5_000L
 /** Longest one line is held for when it ends a run: no minute-long outros. */
 private const val SHARE_LINE_MAX_MS = 9_000L
 
+/** Pacing target used when mapping desired video duration to unsynced line count. */
+private const val SYNTHETIC_TARGET_MS_PER_LINE = 3_200L
+
+/** Hard ceiling on source timeline duration selectable in [forVideoDuration]. */
+private const val SHARE_VIDEO_MAX_SOURCE_MS = 85_000L
+
+/**
+ * Expands [source] + [subLines] into a full list of [LyricsShareLine]s covering the entire track,
+ * inserting [LyricsShareLine.isGap] markers wherever non-blank lines were separated by blanks/gaps,
+ * plus a map from source line index -> index inside the returned list.
+ */
+internal fun buildAllShareLines(
+    source: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    synced: Boolean = source.any { it.timeMs > 0L },
+): Pair<List<LyricsShareLine>, Map<Int, Int>> {
+    val validIndices = source.indices.filter { idx ->
+        val line = source[idx]
+        !line.isGap && line.text.isNotBlank()
+    }
+    val out = mutableListOf<LyricsShareLine>()
+    val sourceToAll = HashMap<Int, Int>(validIndices.size)
+    validIndices.forEachIndexed { pos, index ->
+        if (pos > 0 && index > validIndices[pos - 1] + 1) {
+            out += LyricsShareLine(text = "", subText = null, isGap = true)
+        }
+        val line = source[index]
+        val sub = subLines?.getOrNull(index)?.text
+        val window = if (synced) singWindow(source, index, validIndices.getOrNull(pos + 1)) else null
+        sourceToAll[index] = out.size
+        out += LyricsShareLine(
+            text = line.text,
+            subText = sub?.takeIf { it.isNotBlank() && it != line.text },
+            startMs = window?.first,
+            endMs = window?.second,
+            timing = line.takeIf { synced },
+        )
+    }
+    return out to sourceToAll
+}
+
+/**
+ * Slices [LyricsShareRequest.allLines] anchored around [LyricsShareRequest.anchorIndex] to fill
+ * [targetDurationMs] (clamped safely to track bounds), returning the updated [LyricsShareRequest].
+ */
+internal fun LyricsShareRequest.forVideoDuration(targetDurationMs: Long): LyricsShareRequest {
+    if (allLines.isEmpty()) return this
+    val validPositions = allLines.indices.filter { idx ->
+        val line = allLines[idx]
+        !line.isGap && line.text.isNotBlank()
+    }
+    if (validPositions.isEmpty()) return this
+
+    val anchorRaw = anchorIndex.coerceIn(0, allLines.lastIndex)
+    val anchorPos = validPositions.indexOfFirst { it >= anchorRaw }
+        .let { if (it >= 0) it else validPositions.lastIndex }
+
+    val synced = allLines.any { it.startMs != null && it.endMs != null }
+    if (synced) {
+        val timedPositions = validPositions.filter { idx ->
+            val line = allLines[idx]
+            line.startMs != null && line.endMs != null
+        }
+        if (timedPositions.isEmpty()) return this
+        val anchorTimedPos = timedPositions.indexOfFirst { it >= anchorRaw }
+            .let { if (it >= 0) it else timedPositions.lastIndex }
+
+        fun spanMs(rawIdx: Int): Long {
+            val l = allLines[rawIdx]
+            return ((l.endMs ?: 0L) - (l.startMs ?: 0L)).coerceAtLeast(300L)
+        }
+
+        var availableMs = 0L
+        for (p in anchorTimedPos until timedPositions.size) {
+            availableMs += spanMs(timedPositions[p])
+        }
+        var startPos = anchorTimedPos
+        while (startPos > 0 && availableMs < targetDurationMs) {
+            startPos--
+            availableMs += spanMs(timedPositions[startPos])
+        }
+
+        var endPos = startPos
+        var collectedMs = spanMs(timedPositions[startPos])
+        while (endPos < timedPositions.lastIndex && collectedMs < targetDurationMs) {
+            val nextSpan = spanMs(timedPositions[endPos + 1])
+            if (collectedMs + nextSpan > SHARE_VIDEO_MAX_SOURCE_MS) break
+            endPos++
+            collectedMs += nextSpan
+        }
+
+        val slice = allLines
+            .subList(timedPositions[startPos], timedPositions[endPos] + 1)
+            .toMutableList()
+        val lastIdx = slice.lastIndex
+        val last = slice[lastIdx]
+        if (!last.isGap && last.startMs != null && last.endMs != null) {
+            val tail = last.timing?.sungUntilMs
+                ?.takeIf { it > last.startMs }
+                ?.plus(SHARE_TAIL_MS)
+                ?: last.endMs
+            val cappedEnd = minOf(last.endMs, tail, last.startMs + SHARE_LINE_MAX_MS)
+            if (cappedEnd > last.startMs + 300L) {
+                slice[lastIdx] = last.copy(endMs = cappedEnd)
+            }
+        }
+        return copy(lines = slice)
+    }
+
+    val targetLines = (targetDurationMs.toDouble() / SYNTHETIC_TARGET_MS_PER_LINE)
+        .roundToInt()
+        .coerceIn(3, validPositions.size)
+    val startPos = anchorPos.coerceAtMost((validPositions.size - targetLines).coerceAtLeast(0))
+    val endPos = (startPos + targetLines - 1).coerceAtMost(validPositions.lastIndex)
+    val slice = allLines.subList(validPositions[startPos], validPositions[endPos] + 1)
+    return copy(lines = slice)
+}
+
+/**
+ * Caps a manually-picked selection neatly within [SHARE_CARD_CHAR_BUDGET] for static Image PNGs.
+ */
+internal fun LyricsShareRequest.forImageCard(): LyricsShareRequest {
+    var taken = 0
+    val kept = buildList {
+        for (line in lines) {
+            if (line.isGap) {
+                if (isNotEmpty()) add(line)
+                continue
+            }
+            if (isNotEmpty() && !fitsOnCard(taken, line.text)) break
+            val clipped = if (taken == 0 && !fitsOnCard(0, line.text)) {
+                line.copy(text = line.text.take(SHARE_CARD_CHAR_BUDGET))
+            } else {
+                line
+            }
+            add(clipped)
+            taken += clipped.text.length
+        }
+    }.dropWhile { it.isGap }.dropLastWhile { it.isGap }
+    return if (kept.isEmpty()) this else copy(lines = kept)
+}
+
 /**
  * Builds an immediate [LyricsShareRequest] centered around the currently sung
- * line (or the opening verse for unsynced lyrics), staying strictly within
- * [SHARE_CARD_CHAR_BUDGET]. Used by the player's one-tap "Share lyrics video"
- * menu item so the user jumps directly into the video preview without having
- * to enter pick mode first.
+ * line (or the opening verse for unsynced lyrics), keeping [LyricsShareRequest.lines]
+ * cleanly within [SHARE_CARD_CHAR_BUDGET] for static cards while also attaching
+ * [LyricsShareRequest.allLines] so Video mode defaults to extended clips (30s–60s).
  */
 internal fun quickLyricsShareRequest(
     song: Song,
@@ -536,6 +696,8 @@ internal fun quickLyricsShareRequest(
             )
         }
     }
+    val (allShareLines, sourceToAllIdx) = buildAllShareLines(source, subLines, synced)
+    val anchor = chosen.firstOrNull()?.let { sourceToAllIdx[it] } ?: 0
     return LyricsShareRequest(
         song = song,
         artworkUrl = artworkUrl,
@@ -543,5 +705,8 @@ internal fun quickLyricsShareRequest(
         backdrop = backdrop,
         durationMs = durationMs,
         currentPositionMs = currentPositionMs,
+        allLines = allShareLines,
+        anchorIndex = anchor,
+        fromQuickShare = true,
     )
 }

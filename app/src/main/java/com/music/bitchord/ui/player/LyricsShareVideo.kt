@@ -10,12 +10,17 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -43,6 +48,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.music.bitchord.R
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -55,17 +61,153 @@ import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.AudioCache
+import com.music.bitchord.playback.RoomReverbProcessor
+import com.music.bitchord.playback.VarispeedPreset
+import com.music.bitchord.playback.audio.AudioBlock
+import com.music.bitchord.playback.audio.PcmBoundary
+import com.music.bitchord.playback.audio.PcmEncoding
 import com.music.bitchord.ui.replay.year.BestPartStart
 import com.music.bitchord.ui.replay.year.BestParts
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Selectable audio effects for Share Lyrics Video (applied identically in both
+ * live sheet preview and exported MP4 audio track).
+ */
+internal enum class ShareAudioEffect(
+    @param:StringRes val label: Int,
+    val speed: Float,
+    val pitchLinked: Boolean,
+    val reverb: Float,
+) {
+    ORIGINAL(R.string.audio_effect_off, speed = 1.00f, pitchLinked = false, reverb = 0.00f),
+    SLOWED_REVERB(R.string.audio_effect_slowed_reverb, speed = 0.85f, pitchLinked = true, reverb = 0.35f),
+    SLOWED(R.string.lyrics_share_effect_slowed, speed = 0.85f, pitchLinked = true, reverb = 0.00f),
+    SPED_UP(R.string.audio_effect_sped_up_reverb, speed = 1.20f, pitchLinked = true, reverb = 0.18f),
+    NIGHTCORE(R.string.audio_effect_nightcore, speed = 1.25f, pitchLinked = true, reverb = 0.00f),
+    REVERB(R.string.lyrics_share_effect_reverb, speed = 1.00f, pitchLinked = false, reverb = 0.42f),
+    ;
+
+    val playbackParameters: PlaybackParameters
+        get() = PlaybackParameters(speed, if (pitchLinked) speed else 1f)
+
+    val modifiesAudio: Boolean
+        get() = abs(speed - 1f) >= 0.005f || pitchLinked || reverb >= 0.005f
+
+    companion object {
+        fun fromVarispeedPreset(preset: VarispeedPreset): ShareAudioEffect = when (preset) {
+            VarispeedPreset.SLOWED_REVERB -> SLOWED_REVERB
+            VarispeedPreset.NIGHTCORE -> NIGHTCORE
+            VarispeedPreset.SPED_UP_REVERB -> SPED_UP
+            VarispeedPreset.OFF, VarispeedPreset.CUSTOM -> ORIGINAL
+        }
+    }
+}
+
+/**
+ * Media3 [BaseAudioProcessor] bridging [RoomReverbProcessor] into both ExoPlayer's
+ * preview audio sink and Media3 Transformer's offline export graph.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal class ShareReverbAudioProcessor(
+    initialWetMix: Float = 0f,
+) : BaseAudioProcessor() {
+
+    private val roomReverb = RoomReverbProcessor().apply { wetMix = initialWetMix }
+    private var encoding: PcmEncoding = PcmEncoding.PCM_16BIT
+    private var bytesPerFrame: Int = 0
+    private var block: AudioBlock? = null
+
+    var wetMix: Float
+        get() = roomReverb.wetMix
+        set(value) {
+            roomReverb.wetMix = value
+        }
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.channelCount < 1) return AudioProcessor.AudioFormat.NOT_SET
+        val resolved = when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_16BIT -> PcmEncoding.PCM_16BIT
+            C.ENCODING_PCM_FLOAT -> PcmEncoding.PCM_FLOAT
+            else -> return AudioProcessor.AudioFormat.NOT_SET
+        }
+        encoding = resolved
+        bytesPerFrame = resolved.bytesPerFrame(inputAudioFormat.channelCount)
+        roomReverb.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
+        block = AudioBlock(
+            channelCount = inputAudioFormat.channelCount,
+            capacityFrames = AudioBlock.DEFAULT_CAPACITY_FRAMES,
+        )
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val frameBytes = bytesPerFrame
+        if (frameBytes <= 0) return
+        val totalFrames = inputBuffer.remaining() / frameBytes
+        if (totalFrames <= 0) return
+        val outputBuffer = replaceOutputBuffer(totalFrames * frameBytes)
+        val workBlock = block
+        if (!roomReverb.isEnabled || workBlock == null) {
+            val copyBytes = totalFrames * frameBytes
+            if (inputBuffer.remaining() == copyBytes) {
+                outputBuffer.put(inputBuffer)
+            } else {
+                val slice = inputBuffer.slice().apply { limit(copyBytes) }
+                outputBuffer.put(slice)
+                inputBuffer.position(inputBuffer.position() + copyBytes)
+            }
+            outputBuffer.flip()
+            return
+        }
+
+        var remaining = totalFrames
+        while (remaining > 0) {
+            val frames = PcmBoundary.decode(inputBuffer, encoding, workBlock, maxFrames = remaining)
+            if (frames <= 0) break
+            roomReverb.process(workBlock)
+            PcmBoundary.encode(workBlock, encoding, outputBuffer, 0, frames)
+            remaining -= frames
+        }
+        outputBuffer.flip()
+    }
+
+    override fun onFlush() {
+        roomReverb.flush()
+    }
+
+    override fun onReset() {
+        roomReverb.reset()
+        block = null
+        bytesPerFrame = 0
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun buildShareAudioProcessors(effect: ShareAudioEffect): List<AudioProcessor> = buildList {
+    if (abs(effect.speed - 1f) >= 0.005f || effect.pitchLinked) {
+        add(
+            SonicAudioProcessor().apply {
+                setSpeed(effect.speed)
+                setPitch(if (effect.pitchLinked) effect.speed else 1f)
+            },
+        )
+    }
+    if (effect.reverb >= 0.005f) {
+        add(ShareReverbAudioProcessor(effect.reverb))
+    }
+}
 
 /**
  * The picked lines on the share video's clock: which stretches of the track
@@ -74,21 +216,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ShareTimeline(
     /** Start and end of each stretch of the track, in track milliseconds. */
     val segments: List<Pair<Long, Long>>,
-    /** Each sung line — its index in the request — and when it is lit, in output μs. */
+    /** Each sung line — its index in the request — and when it is lit, in source-timeline μs. */
     val windows: List<LineWindow>,
     val durationMs: Long,
     /** True when synthesized proportionally for unsynced plain-text lyrics. */
     val isSynthetic: Boolean = false,
 ) {
-    /** Where in the track the video is at [outputUs]: the stretches laid end to end. */
-    fun trackMsAt(outputUs: Long): Long {
-        var left = (outputUs / 1000).coerceAtLeast(0L)
+    /** Where in the track the video is at [sourceUs]: the stretches laid end to end. */
+    fun trackMsAt(sourceUs: Long): Long {
+        var left = (sourceUs / 1000).coerceAtLeast(0L)
         for ((start, end) in segments) {
             val length = end - start
             if (left < length) return start + left
             left -= length
         }
         return segments.lastOrNull()?.second ?: 0L
+    }
+
+    /** Output clip length after scaling by [speed] (e.g. Slowed 0.85x runs longer). */
+    fun outputDurationMs(speed: Float): Long {
+        val safeSpeed = speed.takeIf { it.isFinite() && it > 0.05f } ?: 1f
+        return (durationMs / safeSpeed.toDouble()).roundToLong().coerceAtLeast(MIN_LINE_MS)
+    }
+
+    /** Maps an exported/preview video [outputMs] to source-timeline ms under playback [speed]. */
+    fun sourceMsAtOutputMs(outputMs: Long, speed: Float): Long {
+        val safeSpeed = speed.takeIf { it.isFinite() && it > 0.05f } ?: 1f
+        return (outputMs.coerceAtLeast(0L) * safeSpeed.toDouble())
+            .roundToLong()
+            .coerceIn(0L, durationMs)
+    }
+
+    /** Track ms corresponding to an output frame timestamp [outputUs] at [speed]. */
+    fun trackMsAtOutputUs(outputUs: Long, speed: Float): Long {
+        val safeSpeed = speed.takeIf { it.isFinite() && it > 0.05f } ?: 1f
+        val sourceUs = (outputUs.coerceAtLeast(0L) * safeSpeed.toDouble()).roundToLong()
+        return trackMsAt(sourceUs)
     }
 }
 
@@ -106,6 +269,7 @@ internal class ShareAudioSource(
 internal class ShareAudio(
     val source: ShareAudioSource,
     val timeline: ShareTimeline,
+    val effect: ShareAudioEffect = ShareAudioEffect.ORIGINAL,
 )
 
 internal class ShareVideoExportResult(
@@ -147,6 +311,7 @@ internal fun shareTimeline(lines: List<LyricsShareLine>): ShareTimeline? {
 internal fun buildShareTimeline(
     request: LyricsShareRequest,
     bestPartStartMs: Long? = null,
+    targetDurationMs: Long? = null,
 ): ShareTimeline? {
     shareTimeline(request.lines)?.let { return it }
 
@@ -160,8 +325,8 @@ internal fun buildShareTimeline(
         ?: request.song.durationMillis().takeIf { it > 0L }
         ?: 0L
 
-    val desiredLengthMs = (sungIndices.size * SYNTHETIC_MS_PER_LINE)
-        .coerceIn(SYNTHETIC_MIN_MS, SYNTHETIC_MAX_MS)
+    val desiredLengthMs = targetDurationMs?.coerceIn(SYNTHETIC_MIN_MS, SYNTHETIC_MAX_MS)
+        ?: (sungIndices.size * SYNTHETIC_MS_PER_LINE).coerceIn(SYNTHETIC_MIN_MS, SYNTHETIC_MAX_MS)
     val clipDurationMs = if (trackDurationMs > 0L) {
         minOf(desiredLengthMs, trackDurationMs).coerceAtLeast(MIN_LINE_MS * sungIndices.size)
     } else {
@@ -290,11 +455,15 @@ internal suspend fun exportLyricsVideo(
     painter: LyricsCardPainter,
     portrait: Boolean,
     blurredCoverBackdrop: Boolean = true,
+    effect: ShareAudioEffect = ShareAudioEffect.ORIGINAL,
+    targetDurationMs: Long? = null,
+    resolvedAudioSources: List<ShareAudioSource>? = null,
+    precomputedBestPartMs: Long? = null,
 ): ShareVideoExportResult? {
     val folder = File(context.cacheDir, SHARE_FOLDER).apply { mkdirs() }
     val out = File(folder, VIDEO_FILE_NAME)
     val needsBestPart = shareTimeline(request.lines) == null && request.currentPositionMs <= 0L
-    val bestPartMs = if (needsBestPart) {
+    val bestPartMs = precomputedBestPartMs ?: if (needsBestPart) {
         withTimeoutOrNull(3_000L) {
             runCatching {
                 BestParts.startFor(context.applicationContext, request.song)
@@ -305,14 +474,15 @@ internal suspend fun exportLyricsVideo(
     } else {
         null
     }
-    val timeline = buildShareTimeline(request, bestPartMs)
+    val timeline = buildShareTimeline(request, bestPartMs, targetDurationMs)
     val width = painter.width and 1.inv()
     val height = painter.height and 1.inv()
-    val lengthMs = timeline?.durationMs ?: MIN_LENGTH_MS
+    val lengthMs = timeline?.outputDurationMs(effect.speed) ?: MIN_LENGTH_MS
     val overlay = SyncedOverlay(
         painter = painter,
         timeline = timeline,
         clipDurationMs = lengthMs,
+        speed = effect.speed,
         width = width,
         height = height,
     )
@@ -333,7 +503,9 @@ internal suspend fun exportLyricsVideo(
         listOfNotNull(it.portraitUrl.takeIf { portrait }, it.url, it.fallbackUrl).distinct()
     }
 
-    val audioSources = timeline?.let { resolveShareAudioSources(context, request.song) }.orEmpty()
+    val audioSources = timeline?.let {
+        resolvedAudioSources?.takeIf { it.isNotEmpty() } ?: resolveShareAudioSources(context, request.song)
+    }.orEmpty()
 
     suspend fun attempt(audio: ShareAudio?): Boolean {
         if (backdrop != null) {
@@ -368,7 +540,7 @@ internal suspend fun exportLyricsVideo(
 
     if (timeline != null) {
         for (src in audioSources) {
-            if (attempt(ShareAudio(src, timeline))) {
+            if (attempt(ShareAudio(src, timeline, effect))) {
                 return ShareVideoExportResult(out, hasAudio = true)
             }
         }
@@ -396,6 +568,7 @@ private class SyncedOverlay(
     private val painter: LyricsCardPainter,
     private val timeline: ShareTimeline?,
     private val clipDurationMs: Long,
+    private val speed: Float = 1.0f,
     width: Int,
     height: Int,
 ) : BitmapOverlay() {
@@ -405,13 +578,15 @@ private class SyncedOverlay(
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val outputMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
         if (outputMs != drawnOutputMs) {
-            val at = timeline?.trackMsAt(presentationTimeUs)
+            val at = timeline?.trackMsAtOutputUs(presentationTimeUs, speed)
+            val timelineMs = timeline?.sourceMsAtOutputMs(outputMs, speed) ?: outputMs
             painter.render(
                 positionMs = at,
                 into = bitmap,
                 outputMs = outputMs,
-                clipDurationMs = clipDurationMs,
+                clipDurationMs = timeline?.durationMs ?: clipDurationMs,
                 syntheticWindows = timeline?.windows.takeIf { timeline?.isSynthetic == true },
+                timelineMs = timelineMs,
             )
             drawnOutputMs = outputMs
         }
@@ -519,6 +694,7 @@ private suspend fun transform(
     var songFactory: MediaSource.Factory = DefaultMediaSourceFactory(context)
     if (audio != null) {
         val pieces = audio.timeline.segments.map { (start, end) ->
+            val audioProcessors = buildShareAudioProcessors(audio.effect)
             EditedMediaItem.Builder(
                 MediaItem.Builder()
                     .setUri(audio.source.uri)
@@ -533,6 +709,11 @@ private suspend fun transform(
                     .build(),
             )
                 .setRemoveVideo(true)
+                .apply {
+                    if (audioProcessors.isNotEmpty()) {
+                        setEffects(Effects(audioProcessors, emptyList()))
+                    }
+                }
                 .build()
         }
         sequences += EditedMediaItemSequence.Builder(pieces).build()
@@ -642,11 +823,11 @@ private const val SHARE_FOLDER = "shared"
 private const val VIDEO_FILE_NAME = "lyrics.mp4"
 private const val VIDEO_MIME = "video/mp4"
 private const val MIN_LENGTH_MS = 10_000L
-private const val MAX_SHARE_MS = 60_000L
+private const val MAX_SHARE_MS = 90_000L
 private const val MIN_LINE_MS = 300L
-private const val SYNTHETIC_MS_PER_LINE = 2_800L
+private const val SYNTHETIC_MS_PER_LINE = 3_200L
 private const val SYNTHETIC_MIN_MS = 12_000L
-private const val SYNTHETIC_MAX_MS = 28_000L
+private const val SYNTHETIC_MAX_MS = 60_000L
 private const val FRAME_RATE = 30
 private const val BACKDROP_FILE_NAME = "lyrics-backdrop.png"
 private const val TAG = "LyricsShareVideo"

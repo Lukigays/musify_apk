@@ -289,12 +289,13 @@ private fun layoutGlass(
     // Moving lyrics viewport inside the lower portion of the frosted card.
     val viewportTop = dividerY + 20f
     val viewport = RectF(contentLeft, viewportTop, contentLeft + contentW, viewportTop + lyricViewportH)
-    val plan = fittestPlan(
+    val plan = scrollingPlan(
         type = type,
         lines = card.lines,
-        room = lyricViewportH * 1.65f,
+        room = lyricViewportH * 1.15f,
         width = contentW,
         ladder = GLASS_LADDER,
+        sampleLines = 4,
     )
     val placed = place(plan, contentLeft, viewportTop)
 
@@ -343,12 +344,13 @@ private fun layoutClassic(
     val footerH = if (showLogo) 72f else 24f
 
     val maxLyricRoom = if (story) 960f else (MAX_CARD_H - margin * 2f - thumbSize - headerGap - footerH)
-    val plan = fittestPlan(
+    val plan = scrollingPlan(
         type = type,
         lines = card.lines,
         room = maxLyricRoom,
         width = contentW,
         ladder = if (story) STORY_LADDER else CLASSIC_LADDER,
+        sampleLines = 6,
     )
 
     val viewportMaxH = if (story) 1040f else 1280f
@@ -447,9 +449,10 @@ private fun layoutCard(
 ): CardLayout {
     val headTop = if (showLogo) HEADER_BOTTOM + GAP_ABOVE_BODY else FOOTER_PAD
     val frameRoom = MAX_CARD_H - FOOTER_THUMB - FOOTER_PAD - GAP_BELOW_BODY - headTop
-    val plan = fittestPlan(type, card.lines, frameRoom)
+    val plan = scrollingPlan(type, card.lines, frameRoom, CARD_CONTENT_W, FIT_LADDER, sampleLines = 6)
     val bodyTop = headTop
-    val bodyBottom = bodyTop + plan.content
+    val visibleH = plan.content.coerceAtMost(frameRoom)
+    val bodyBottom = bodyTop + visibleH
     val cardH = bodyBottom + GAP_BELOW_BODY + FOOTER_THUMB + FOOTER_PAD
 
     val bitmap = Bitmap.createBitmap(CARD_W, cardH.roundToInt(), Bitmap.Config.ARGB_8888)
@@ -478,7 +481,14 @@ private fun layoutCard(
     val artist = type.body(42f, 0x99FFFFFF.toInt())
     canvas.drawText(ellipsised(card.song.artist, artist, room), textX, thumbY + 132f, artist)
 
-    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, CARD_MARGIN, bodyTop))
+    val viewport = RectF(CARD_MARGIN, bodyTop, CARD_MARGIN + CARD_CONTENT_W, bodyBottom)
+    return CardLayout(
+        width = bitmap.width,
+        height = bitmap.height,
+        base = bitmap,
+        rows = place(plan, CARD_MARGIN, bodyTop),
+        lyricViewport = if (plan.content > frameRoom) viewport else null,
+    )
 }
 
 private fun layoutStory(
@@ -499,8 +509,9 @@ private fun layoutStory(
     val contentW = STORY_PANEL_W - STORY_PAD * 2
     val bandH = STORY_BAND_PAD * 2 + STORY_THUMB
     val lyricRoom = STORY_PANEL_MAX_H - STORY_PAD * 2 - bandH
-    val plan = fittestPlan(type, card.lines, lyricRoom, contentW, STORY_LADDER)
-    val panelH = STORY_PAD + plan.content + STORY_PAD + bandH
+    val plan = scrollingPlan(type, card.lines, lyricRoom, contentW, STORY_LADDER, sampleLines = 6)
+    val visibleH = plan.content.coerceAtMost(lyricRoom)
+    val panelH = STORY_PAD + visibleH + STORY_PAD + bandH
     val top = (height - panelH) / 2f
     val panel = RectF(left, top, left + STORY_PANEL_W, top + panelH)
 
@@ -553,7 +564,15 @@ private fun layoutStory(
         }
         canvas.drawText(BRAND, brandX, baseline, brand)
     }
-    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x, top + STORY_PAD))
+    val bodyTop = top + STORY_PAD
+    val viewport = RectF(x, bodyTop, x + contentW, bodyTop + visibleH)
+    return CardLayout(
+        width = bitmap.width,
+        height = bitmap.height,
+        base = bitmap,
+        rows = place(plan, x, bodyTop),
+        lyricViewport = if (plan.content > lyricRoom) viewport else null,
+    )
 }
 
 // ── Per-frame Painter (Scrolling Lyrics + Word Sweep + Live Glass HUD) ───────
@@ -590,10 +609,11 @@ internal class LyricsCardPainter internal constructor(
         outputMs: Long? = null,
         clipDurationMs: Long = 0L,
         syntheticWindows: List<LineWindow>? = null,
+        timelineMs: Long? = outputMs,
     ): Bitmap {
         val bitmap = into ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.TRANSPARENT)
-        drawOn(Canvas(bitmap), positionMs, outputMs, clipDurationMs, syntheticWindows)
+        drawOn(Canvas(bitmap), positionMs, outputMs, clipDurationMs, syntheticWindows, timelineMs)
         return bitmap
     }
 
@@ -604,15 +624,16 @@ internal class LyricsCardPainter internal constructor(
         outputMs: Long? = null,
         clipDurationMs: Long = 0L,
         syntheticWindows: List<LineWindow>? = null,
+        timelineMs: Long? = outputMs,
     ) {
         canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
 
         layout.glassVisuals?.let { hud ->
-            drawGlassHud(canvas, hud, positionMs, outputMs, clipDurationMs)
+            drawGlassHud(canvas, hud, positionMs, outputMs, timelineMs, clipDurationMs)
         }
 
         val active = when {
-            syntheticWindows != null && outputMs != null -> activeWindowLine(outputMs * 1000L, syntheticWindows)
+            syntheticWindows != null && timelineMs != null -> activeWindowLine(timelineMs * 1000L, syntheticWindows)
             positionMs != null -> activeLine(positionMs)
             else -> -1
         }
@@ -620,7 +641,7 @@ internal class LyricsCardPainter internal constructor(
         val viewport = layout.lyricViewport
         if (viewport == null) {
             for (placed in layout.rows) {
-                drawRow(canvas, placed, positionMs, active, outputMs, syntheticWindows)
+                drawRow(canvas, placed, positionMs, active, timelineMs, syntheticWindows)
             }
             return
         }
@@ -633,7 +654,7 @@ internal class LyricsCardPainter internal constructor(
         val scrollOffset = if (contentH <= viewport.height() || active < 0) {
             (viewport.height() - contentH) / 2f
         } else {
-            val targetCenterY = smoothTargetCenterY(active, positionMs, outputMs, syntheticWindows)
+            val targetCenterY = smoothTargetCenterY(active, positionMs, timelineMs, syntheticWindows)
             val viewCenterY = viewport.top + viewport.height() * 0.46f
             val rawOffset = viewCenterY - targetCenterY
             val minOffset = viewport.bottom - (lastRow?.bottom ?: viewport.bottom)
@@ -648,7 +669,7 @@ internal class LyricsCardPainter internal constructor(
             val shiftedTop = placed.top + scrollOffset
             val shiftedBottom = placed.bottom + scrollOffset
             if (shiftedBottom >= viewport.top - 40f && shiftedTop <= viewport.bottom + 40f) {
-                drawRow(canvas, placed, positionMs, active, outputMs, syntheticWindows)
+                drawRow(canvas, placed, positionMs, active, timelineMs, syntheticWindows)
             }
         }
         canvas.translate(0f, -scrollOffset)
@@ -680,6 +701,7 @@ internal class LyricsCardPainter internal constructor(
         hud: GlassVisualSpec,
         positionMs: Long?,
         outputMs: Long?,
+        timelineMs: Long?,
         clipDurationMs: Long,
     ) {
         // 1. Live animated 6-bar equalizer waveform matching Reference 2.
@@ -712,12 +734,13 @@ internal class LyricsCardPainter internal constructor(
         val displayTotalMs: Long
         val progress: Float
 
+        val fallbackMs = timelineMs ?: outputMs
         if (trackDurationMs > 0L && positionMs != null) {
             displayElapsedMs = positionMs.coerceIn(0L, trackDurationMs)
             displayTotalMs = trackDurationMs
             progress = (displayElapsedMs.toFloat() / trackDurationMs).coerceIn(0.02f, 1f)
-        } else if (clipDurationMs > 0L && outputMs != null) {
-            displayElapsedMs = outputMs.coerceIn(0L, clipDurationMs)
+        } else if (clipDurationMs > 0L && fallbackMs != null) {
+            displayElapsedMs = fallbackMs.coerceIn(0L, clipDurationMs)
             displayTotalMs = clipDurationMs
             progress = (displayElapsedMs.toFloat() / clipDurationMs).coerceIn(0.02f, 1f)
         } else {
@@ -1380,19 +1403,43 @@ private class Plan(val rows: List<Row>, val ascent: Float) {
         get() = ascent + rows.fold(0f) { total, row -> total + row.gapBefore + row.height }
 }
 
+private fun scrollingPlan(
+    type: Fonts,
+    lines: List<LyricsShareLine>,
+    room: Float,
+    width: Float,
+    ladder: FloatArray,
+    sampleLines: Int,
+): Plan {
+    val nonGap = lines.filterNot { it.isGap }
+    if (nonGap.size <= sampleLines) {
+        return fittestPlan(type, lines, room, width, ladder)
+    }
+    val sample = nonGap.take(sampleLines)
+    val chosenSize = fittestSize(type, sample, room, width, ladder)
+    return planAt(type, lines, chosenSize, width)
+}
+
+private fun fittestSize(
+    type: Fonts,
+    lines: List<LyricsShareLine>,
+    room: Float,
+    width: Float = CARD_CONTENT_W,
+    ladder: FloatArray = FIT_LADDER,
+): Float {
+    for (size in ladder) {
+        if (planAt(type, lines, size, width).content <= room) return size
+    }
+    return ladder.last()
+}
+
 private fun fittestPlan(
     type: Fonts,
     lines: List<LyricsShareLine>,
     room: Float,
     width: Float = CARD_CONTENT_W,
     ladder: FloatArray = FIT_LADDER,
-): Plan {
-    for (size in ladder) {
-        val plan = planAt(type, lines, size, width)
-        if (plan.content <= room) return plan
-    }
-    return planAt(type, lines, ladder.last(), width)
-}
+): Plan = planAt(type, lines, fittestSize(type, lines, room, width, ladder), width)
 
 private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width: Float): Plan {
     val primary = type.heading(size, Color.WHITE).apply { letterSpacing = TRACKING }
