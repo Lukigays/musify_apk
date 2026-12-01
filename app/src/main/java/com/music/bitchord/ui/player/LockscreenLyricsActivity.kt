@@ -15,8 +15,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +25,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,9 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,8 +45,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,25 +62,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -96,7 +91,6 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.LiveLyricsState
-import com.music.bitchord.playback.findActiveLyricIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
@@ -104,9 +98,11 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
 
+private const val LOCKSCREEN_LYRIC_FONT_SCALE = 0.78f
+
 /**
- * Full-screen Lockscreen Synced Lyrics overlay matching the blurred-artwork + clock +
- * scrolling word-synced lyrics + frosted-glass bottom media capsule layout.
+ * Full-screen Lockscreen Synced Lyrics overlay matching the blurred-artwork + iOS-scale clock +
+ * Apple-Music-style word-synced lyrics + frosted-glass bottom media capsule layout.
  *
  * Displayed cleanly over the lock screen while music plays, and dismissed automatically
  * when the user unlocks the device or swipes up.
@@ -146,9 +142,11 @@ class LockscreenLyricsActivity : ComponentActivity() {
         LiveLyricsState.song.value?.let { LiveLyricsState.ensureLyricsLoaded(it) }
 
         setContent {
-            LockscreenLyricsScreen(
-                onRequestUnlock = ::unlockAndClose,
-            )
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                LockscreenLyricsScreen(
+                    onRequestUnlock = ::unlockAndClose,
+                )
+            }
         }
     }
 
@@ -198,13 +196,15 @@ private fun LockscreenLyricsScreen(
 ) {
     val song by LiveLyricsState.song.collectAsStateWithLifecycle()
     val lyrics by LiveLyricsState.lyrics.collectAsStateWithLifecycle()
+    val lyricsLoading by LiveLyricsState.lyricsLoading.collectAsStateWithLifecycle()
     val isPlaying by LiveLyricsState.isPlaying.collectAsStateWithLifecycle()
     val basePosMs by LiveLyricsState.positionMs.collectAsStateWithLifecycle()
     val anchorMs by LiveLyricsState.positionAnchorMs.collectAsStateWithLifecycle()
     val durationMs by LiveLyricsState.durationMs.collectAsStateWithLifecycle()
     val lyricsOffsetMs by AppSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val effectiveDurationMs = durationMs.takeIf { it > 0L } ?: (song?.durationMillis() ?: 0L)
 
-    // Smooth 60fps position clock between service ticks
+    // Smooth 60fps position clock for the bottom media card scrubber
     var livePosMs by remember(basePosMs, anchorMs, isPlaying) {
         mutableLongStateOf(
             if (isPlaying && anchorMs > 0L) {
@@ -227,7 +227,7 @@ private fun LockscreenLyricsScreen(
         }
     }
 
-    // Live system clock & date ticker
+    // Live system clock & date ticker (iOS Lock Screen formatting without AM/PM suffix)
     val context = LocalContext.current
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -236,9 +236,17 @@ private fun LockscreenLyricsScreen(
             delay(10_000L)
         }
     }
-    val dateFormatter = remember { SimpleDateFormat("EEEE d MMMM", Locale.getDefault()) }
-    val timeText = remember(nowMs) { DateFormat.getTimeFormat(context).format(Date(nowMs)) }
-    val dateText = remember(nowMs) { dateFormatter.format(Date(nowMs)) }
+    val locale = Locale.getDefault()
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val dateFormatter = remember(locale) { SimpleDateFormat("EEEE d MMMM", locale) }
+    val timeFormatter = remember(locale, is24Hour) {
+        val pattern = DateFormat.getBestDateTimePattern(locale, if (is24Hour) "Hm" else "hm")
+            .replace("a", "")
+            .trim()
+        SimpleDateFormat(pattern, locale)
+    }
+    val timeText = remember(nowMs, timeFormatter) { timeFormatter.format(Date(nowMs)) }
+    val dateText = remember(nowMs, dateFormatter) { dateFormatter.format(Date(nowMs)) }
 
     val density = LocalDensity.current
     val unlockThresholdPx = with(density) { 64.dp.toPx() }
@@ -295,34 +303,44 @@ private fun LockscreenLyricsScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // Lock icon + Date + Big crisp clock
+            // Lock icon + Date + iOS-scale bold clock
             Icon(
                 imageVector = Icons.Rounded.Lock,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.size(16.dp),
+                tint = Color.White.copy(alpha = 0.88f),
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = dateText,
-                color = Color.White.copy(alpha = 0.86f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = timeText,
                 color = Color.White,
-                fontSize = 52.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-1.2).sp,
                 maxLines = 1,
+                style = TextStyle(
+                    fontSize = 94.sp,
+                    lineHeight = 92.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-3).sp,
+                    fontFeatureSettings = "tnum",
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.25f),
+                        offset = Offset(0f, 4f),
+                        blurRadius = 16f,
+                    ),
+                ),
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // 3. Center scrolling word-synced lyrics viewport
+            // 3. Apple-Music-style word-synced lyrics viewport (bloom, feathered sweep, cascade blur)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -332,47 +350,50 @@ private fun LockscreenLyricsScreen(
                 LockscreenLyricsBody(
                     song = song,
                     lyrics = lyrics,
-                    adjustedPosMs = (livePosMs + lyricsOffsetMs).coerceAtLeast(0L),
+                    lyricsLoading = lyricsLoading,
+                    isPlaying = isPlaying,
+                    durationMs = effectiveDurationMs,
+                    lyricsOffsetMs = lyricsOffsetMs,
+                    onSeekTo = { targetMs ->
+                        LiveLyricsState.notifySeek(targetMs)
+                        LiveLyricsState.controls?.seekTo(targetMs)
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             // 4. Frosted glass bottom player capsule
             LockscreenMediaCard(
                 song = song,
                 isPlaying = isPlaying,
                 positionMs = livePosMs,
-                durationMs = durationMs.takeIf { it > 0L } ?: (song?.durationMillis() ?: 0L),
+                durationMs = effectiveDurationMs,
                 onTogglePlayPause = { LiveLyricsState.controls?.togglePlayPause() },
                 onSkipPrevious = { LiveLyricsState.controls?.skipPrevious() },
                 onSkipNext = { LiveLyricsState.controls?.skipNext() },
-                onSeekTo = { targetMs -> LiveLyricsState.controls?.seekTo(targetMs) },
+                onSeekTo = { targetMs ->
+                    LiveLyricsState.notifySeek(targetMs)
+                    LiveLyricsState.controls?.seekTo(targetMs)
+                },
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // 5. Swipe up to unlock footer
+            // Swipe-up hint label (system navigation bar handles the bottom indicator pill)
             Text(
                 text = stringResource(R.string.lockscreen_swipe_to_unlock),
-                color = Color.White.copy(alpha = 0.70f),
+                color = Color.White.copy(alpha = 0.72f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onRequestUnlock)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
             )
+
             Spacer(Modifier.height(4.dp))
-            Box(
-                modifier = Modifier
-                    .width(120.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.52f)),
-            )
-            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -381,11 +402,15 @@ private fun LockscreenLyricsScreen(
 private fun LockscreenLyricsBody(
     song: Song?,
     lyrics: List<LyricLine>,
-    adjustedPosMs: Long,
+    lyricsLoading: Boolean,
+    isPlaying: Boolean,
+    durationMs: Long,
+    lyricsOffsetMs: Int,
+    onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visibleLines = remember(lyrics) { lyrics.filter { !it.isGap && it.text.isNotBlank() } }
-    if (visibleLines.isEmpty()) {
+    val hasVisibleLyrics = remember(lyrics) { lyrics.any { !it.isGap && it.text.isNotBlank() } }
+    if (!hasVisibleLyrics && !lyricsLoading) {
         Column(
             modifier = modifier.padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -424,112 +449,24 @@ private fun LockscreenLyricsBody(
         return
     }
 
-    val isSynced = remember(visibleLines) { visibleLines.any { it.timeMs > 0L } }
-    val activeIdx = remember(visibleLines, adjustedPosMs, isSynced) {
-        if (!isSynced) -1 else findActiveLyricIndex(visibleLines, adjustedPosMs)
+    val density = LocalDensity.current
+    val lyricDensity = remember(density) {
+        Density(density = density.density, fontScale = density.fontScale * LOCKSCREEN_LYRIC_FONT_SCALE)
     }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0) {
-            val scrollTarget = (activeIdx - 1).coerceAtLeast(0)
-            listState.animateScrollToItem(scrollTarget)
-        }
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.10f to Color.Black,
-                        0.86f to Color.Black,
-                        1.0f to Color.Transparent,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
+    CompositionLocalProvider(LocalDensity provides lyricDensity) {
+        SyncedLyricsPanel(
+            lines = lyrics,
+            trackKey = song?.videoId.orEmpty(),
+            position = LiveLyricsState.playbackPosition,
+            looking = lyricsLoading,
+            isPlaying = isPlaying,
+            onSeekToLine = { lineTimeMs ->
+                onSeekTo((lineTimeMs + lyricsOffsetMs).coerceAtLeast(0L))
             },
-        contentPadding = PaddingValues(vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        itemsIndexed(visibleLines) { index, line ->
-            val isActive = isSynced && index == activeIdx
-            val scale by animateFloatAsState(
-                targetValue = if (isActive) 1.0f else 0.96f,
-                animationSpec = tween(260),
-                label = "lockLyricScale",
-            )
-            if (isActive && line.words.isNotEmpty()) {
-                val annotated = remember(line, adjustedPosMs) {
-                    buildWordSweepText(line, adjustedPosMs)
-                }
-                Text(
-                    text = annotated,
-                    fontSize = 25.sp,
-                    lineHeight = 33.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        },
-                )
-            } else {
-                Text(
-                    text = line.text,
-                    color = Color.White.copy(alpha = if (isActive || !isSynced) 0.96f else 0.44f),
-                    fontSize = 24.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        },
-                )
-            }
-        }
-    }
-}
-
-private fun buildWordSweepText(line: LyricLine, positionMs: Long) = buildAnnotatedString {
-    val words = line.words
-    var cursor = 0
-    val fullText = line.text
-    for (w in words) {
-        val token = w.text
-        val start = fullText.indexOf(token, cursor)
-        if (start > cursor) {
-            val gap = fullText.substring(cursor, start)
-            val gapAlpha = if (positionMs >= w.startMs) 1.0f else 0.44f
-            pushStyle(SpanStyle(color = Color.White.copy(alpha = gapAlpha)))
-            append(gap)
-            pop()
-            cursor = start
-        }
-        val span = (w.endMs - w.startMs).coerceAtLeast(1L)
-        val frac = ((positionMs - w.startMs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
-        val alpha = 0.44f + 0.56f * frac
-        pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
-        if (start >= 0) {
-            append(fullText.substring(start, (start + token.length).coerceAtMost(fullText.length)))
-            cursor = (start + token.length).coerceAtMost(fullText.length)
-        } else {
-            append(token)
-        }
-        pop()
-    }
-    if (cursor < fullText.length) {
-        val tailAlpha = if (words.isNotEmpty() && positionMs >= words.last().endMs) 1.0f else 0.44f
-        pushStyle(SpanStyle(color = Color.White.copy(alpha = tailAlpha)))
-        append(fullText.substring(cursor))
-        pop()
+            centerFocus = true,
+            durationMs = durationMs,
+            modifier = modifier,
+        )
     }
 }
 

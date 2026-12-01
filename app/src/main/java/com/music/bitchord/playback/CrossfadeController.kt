@@ -46,7 +46,10 @@ import com.music.bitchord.playback.smart.sampleCurve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -333,6 +336,7 @@ class CrossfadeController(
     /** Which player this class's own listener is currently attached to. */
     private var listeningTo: ExoPlayer? = null
     private var tickerJob: Job? = null
+    private var mixViewWatcherJob: Job? = null
 
     /** Length of the transition in flight, in ms. Fixed when it begins. */
     private var fadeMs = 0L
@@ -864,6 +868,15 @@ class CrossfadeController(
 
     fun start() {
         listenTo(active())
+        mixViewWatcherJob?.cancel()
+        mixViewWatcherJob = scope.launch {
+            AppSettings.mixViewOpen.drop(1).collect { open ->
+                if (open) {
+                    pausedMarkerAt = 0L
+                    if (phase == Phase.IDLE) tick()
+                }
+            }
+        }
         tickerJob?.cancel()
         tickerJob = scope.launch {
             while (isActive) {
@@ -885,6 +898,8 @@ class CrossfadeController(
 
     fun release() {
         clearAutoMixVisual()
+        mixViewWatcherJob?.cancel()
+        mixViewWatcherJob = null
         tickerJob?.cancel()
         tickerJob = null
         loopBuildJob?.cancel()
@@ -2169,7 +2184,10 @@ class CrossfadeController(
     private val failedWaveAt = mutableMapOf<String, Long>()
 
     private fun waveFailedRecently(id: String) =
-        failedWaveAt[id]?.let { SystemClock.elapsedRealtime() - it < MIX_WAVE_RETRY_MS } == true
+        failedWaveAt[id]?.let {
+            val cooldown = if (AppSettings.mixViewOpen.value) MIX_WAVE_RETRY_OPEN_MS else MIX_WAVE_RETRY_MS
+            SystemClock.elapsedRealtime() - it < cooldown
+        } == true
 
     /**
      * Decodes both waveforms the mix popup will draw, once the next
@@ -2230,17 +2248,31 @@ class CrossfadeController(
                     )
                     bands?.let { DeckWave(item.mediaId, from, to, it) }
                 }
-            if (!outReady) {
-                outgoingWave = wave(outItem, outDurationMs, outFrom, outTo)
-                if (outgoingWave == null) failedWaveAt[outItem.mediaId] = SystemClock.elapsedRealtime()
-                pendingWaveIds -= outItem.mediaId
-                republishWaves()
-            }
-            if (!inReady) {
-                incomingWave = wave(inItem, inDurationMs, inFrom, inTo)
-                if (incomingWave == null) failedWaveAt[inItem.mediaId] = SystemClock.elapsedRealtime()
-                pendingWaveIds -= inItem.mediaId
-                republishWaves()
+            coroutineScope {
+                val outJob = if (!outReady) {
+                    async {
+                        val decoded = wave(outItem, outDurationMs, outFrom, outTo)
+                        outgoingWave = decoded
+                        if (decoded == null) failedWaveAt[outItem.mediaId] = SystemClock.elapsedRealtime()
+                        pendingWaveIds -= outItem.mediaId
+                        republishWaves()
+                    }
+                } else {
+                    null
+                }
+                val inJob = if (!inReady) {
+                    async {
+                        val decoded = wave(inItem, inDurationMs, inFrom, inTo)
+                        incomingWave = decoded
+                        if (decoded == null) failedWaveAt[inItem.mediaId] = SystemClock.elapsedRealtime()
+                        pendingWaveIds -= inItem.mediaId
+                        republishWaves()
+                    }
+                } else {
+                    null
+                }
+                outJob?.await()
+                inJob?.await()
             }
         }
     }
@@ -2315,10 +2347,12 @@ class CrossfadeController(
         val beats = if (beatSeconds > 0) (geometry.outSpan / beatSeconds).roundToInt() else 0
 
         // Before the waveforms, so a decode that starts now is marked on the decks below.
+        // Waveforms only need local/cached audio covering the transition window; never
+        // hold them back waiting on ONNX beat/vocal analysis to complete first.
         prefetchMixWaves(
             currentItem, nextItem, duration, nextDuration, outStart, outEnd, inStart, ratio,
-            wantOut = currentAnalysis.isUsable,
-            wantIn = nextAnalysis.isUsable,
+            wantOut = true,
+            wantIn = true,
         )
 
         val ids = currentItem.mediaId to nextItem.mediaId
@@ -4151,6 +4185,9 @@ class CrossfadeController(
 
         /** How long a waveform that failed to decode is left before it is tried again. */
         const val MIX_WAVE_RETRY_MS = 5_000L
+
+        /** Faster retry while the user has the Mix editor actively open on screen. */
+        const val MIX_WAVE_RETRY_OPEN_MS = 1_500L
 
         /** How long the popup's preview outlives the last plan that laid it out. */
         const val MIX_PREVIEW_STALE_MS = 1_500L

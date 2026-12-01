@@ -705,7 +705,7 @@ private fun DeckHeader(
             }
         }
         Spacer(Modifier.width(10.dp))
-        if (deck.analysing) {
+        if (deck.analysing && deck.bpm <= 0.0 && deck.key.isBlank()) {
             Column(horizontalAlignment = Alignment.End) {
                 SkeletonBlock(sweep, Modifier.width(46.dp).height(12.dp))
                 Spacer(Modifier.height(5.dp))
@@ -782,7 +782,6 @@ private fun InteractiveMixDecks(
 ) {
     val outColors = rememberWaveColors(view.outgoing.artworkUrl)
     val inColors = rememberWaveColors(view.incoming.artworkUrl)
-    val pending = view.outgoing.analysing || view.incoming.analysing
     val density = LocalDensity.current
     val outSpan = (view.outEnd - view.outStart).coerceAtLeast(1.0)
     val inSpan = (view.inEnd - view.inStart).coerceAtLeast(1.0)
@@ -972,7 +971,7 @@ private fun InteractiveMixDecks(
                 }
             }
 
-            // Selectable Bars Pill (`4 bars ▾`)
+            // Selectable Bars Pill (`4 bars ▾`) — always interactive so user never waits on analysis
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -980,28 +979,24 @@ private fun InteractiveMixDecks(
                     .clip(RoundedCornerShape(14.dp))
                     .background(ChipColor)
                     .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                    .clickable(enabled = !pending, onClick = onToggleBarsMenu)
+                    .clickable(onClick = onToggleBarsMenu)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                if (pending) {
-                    SkeletonBlock(sweep, Modifier.width(44.dp).height(13.dp))
-                } else {
-                    Text(
-                        text = stringResource(Res.string.mix_view_bars, draft.bars),
-                        color = Color.White,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.78f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                Text(
+                    text = stringResource(Res.string.mix_view_bars, draft.bars),
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.width(3.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
 
@@ -1086,7 +1081,7 @@ private fun ToolTile(
                 shape = RoundedCornerShape(14.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
@@ -1105,8 +1100,9 @@ private fun ToolTile(
         Text(
             text = subtitle,
             color = SecondaryText,
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -1201,11 +1197,11 @@ private fun PresetRow(
             val selected = preset == activePreset
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(if (preset == MixPreset.AUTO) 1.38f else 1f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (selected) Color.White else ChipColor)
                     .clickable { onSelect(preset) }
-                    .padding(vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1223,6 +1219,9 @@ private fun PresetRow(
                     color = if (selected) Color.Black else Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -71,6 +71,7 @@ object MixWaveform {
         // this is skipped whole rather than filtered for nothing.
         val warmFrom = fromSeconds - WARM_UP_SECONDS
         val binsPerSecond = bins / span
+        var anyWindowSample = false
         val decoded = AudioDecoder.streamRegion(BlockBuffered(source), max(0.0, warmFrom), toSeconds, abort) { samples, at, rate ->
             if (rate <= 0) return@streamRegion
             if (at + samples.size.toDouble() / rate < warmFrom) return@streamRegion
@@ -91,6 +92,7 @@ object MixWaveform {
                 if (position < 0.0) continue
                 val bin = position.toInt()
                 if (bin >= bins) break
+                anyWindowSample = true
                 val lo = abs(l2)
                 val mi = abs(h2 - l2)
                 val hi = abs(x - h2)
@@ -99,6 +101,7 @@ object MixWaveform {
                 if (hi > high[bin]) high[bin] = hi
             }
         } ?: return null
+        if (!anyWindowSample) return null
         normalize(low, 1f)
         normalize(mid, 0.82f)
         normalize(high, 0.5f)

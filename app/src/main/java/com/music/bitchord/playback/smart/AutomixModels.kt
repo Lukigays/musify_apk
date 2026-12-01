@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.smart
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.os.SystemClock
 import android.util.Log
 import com.music.bitchord.data.Http
@@ -82,20 +83,31 @@ object AutomixModels {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
+    private val assetLock = Any()
     @Volatile private var filesDir: File? = null
+    @Volatile private var assets: AssetManager? = null
     private var job: Job? = null
     private var failedAt = 0L
 
     /**
-     * Called once at launch. Settles whether the models are already here and,
-     * whenever Automix is (or becomes) on without them, starts fetching them.
+     * Called once at launch. Settles whether the models are already here and
+     * unpacks bundled APK assets immediately when missing, falling back to
+     * network only if an asset is absent.
      */
     fun install(context: Context) {
+        val app = context.applicationContext
         synchronized(lock) {
             if (filesDir != null) return
-            filesDir = context.applicationContext.filesDir
+            filesDir = app.filesDir
+            assets = app.assets
         }
-        if (ALL.all(::isPresent)) _state.value = State.Ready
+        if (ALL.all(::isPresent)) {
+            _state.value = State.Ready
+        } else {
+            scope.launch {
+                ensureFromAssets()
+            }
+        }
         scope.launch {
             AppSettings.smartFadeEnabled.collect { on ->
                 // Switching Automix on is the user asking for it now, so a
@@ -108,13 +120,16 @@ object AutomixModels {
     /**
      * The path of [model] on disk, for a tracker about to open it.
      *
-     * Throws [FileNotFoundException] while it is not there — the trackers treat
-     * that like any unreadable model and produce nothing — and makes sure a
-     * fetch is under way so a later pass finds it.
+     * Unpacks synchronously from APK assets when bundled, or throws
+     * [FileNotFoundException] while downloading over the network.
      */
     fun path(model: Model): String {
         val file = fileFor(model) ?: throw FileNotFoundException("AutomixModels.install was never called")
         if (isPresent(model)) return file.absolutePath
+        if (unpackFromAssets(model)) {
+            if (ALL.all(::isPresent)) _state.value = State.Ready
+            return file.absolutePath
+        }
         request(force = false)
         throw FileNotFoundException("${model.fileName} has not been downloaded yet")
     }
@@ -154,6 +169,57 @@ object AutomixModels {
      */
     private fun isPresent(model: Model): Boolean = fileFor(model)?.length() == model.bytes
 
+    private fun ensureFromAssets(): Boolean {
+        var unpackedAll = true
+        for (model in ALL) {
+            if (!isPresent(model) && !unpackFromAssets(model)) {
+                unpackedAll = false
+            }
+        }
+        if (ALL.all(::isPresent)) {
+            _state.value = State.Ready
+            return true
+        }
+        return unpackedAll
+    }
+
+    private fun unpackFromAssets(model: Model): Boolean = synchronized(assetLock) {
+        val target = fileFor(model) ?: return false
+        if (isPresent(model)) return true
+        val am = assets ?: return false
+        val part = File(target.parentFile, "${model.fileName}.part")
+        return runCatching {
+            am.open(model.fileName).use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    var total = 0L
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                        digest.update(buffer, 0, n)
+                        total += n
+                    }
+                    val hash = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (total != model.bytes || hash != model.sha256) {
+                        part.delete()
+                        return@runCatching false
+                    }
+                }
+            }
+            if (!part.renameTo(target)) {
+                part.delete()
+                return@runCatching false
+            }
+            Log.i(TAG, "Unpacked bundled Automix model ${model.fileName}")
+            true
+        }.getOrElse {
+            part.delete()
+            false
+        }
+    }
+
     private fun request(force: Boolean) {
         synchronized(lock) {
             if (filesDir == null || job?.isActive == true) return
@@ -167,12 +233,23 @@ object AutomixModels {
     }
 
     private fun fetchMissing() {
+        ensureFromAssets()
+        if (ALL.all(::isPresent)) {
+            synchronized(lock) { failedAt = 0L }
+            _state.value = State.Ready
+            Log.i(TAG, "Automix models ready")
+            return
+        }
         val missing = ALL.filterNot(::isPresent)
         val total = missing.sumOf { it.bytes }.toFloat()
         var done = 0L
         _state.value = State.Downloading(0f)
         try {
             for (model in missing) {
+                if (unpackFromAssets(model)) {
+                    done += model.bytes
+                    continue
+                }
                 fetch(model) { read ->
                     _state.value = State.Downloading(((done + read) / total).coerceIn(0f, 1f))
                 }
