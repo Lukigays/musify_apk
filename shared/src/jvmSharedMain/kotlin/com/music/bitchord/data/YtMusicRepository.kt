@@ -28,14 +28,21 @@ import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.WatchTarget
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -43,7 +50,95 @@ import java.util.concurrent.ConcurrentHashMap
 object YtMusicRepository {
 
     private const val TAG = "Musify"
+    private const val SUGGEST_CACHE_TTL_MS = 8_000L
+    private const val SUGGEST_CACHE_LIMIT = 32
+    private const val SUPPLEMENT_CACHE_TTL_MS = 3 * 60 * 1000L
+    private const val BROWSE_CACHE_TTL_MS = 5 * 60 * 1000L
+    private const val BROWSE_CACHE_LIMIT = 48
+    private const val ARTIST_CACHE_TTL_MS = 10 * 60 * 1000L
+    private const val ARTIST_CACHE_LIMIT = 24
+    private const val MOOD_GENRE_CACHE_TTL_MS = 30 * 60 * 1000L
+
+    private class TimedEntry<T>(val value: T, val atMs: Long)
+
+    internal class TtlLruCache<V>(private val maxEntries: Int, private val ttlMs: Long) {
+        private val map: MutableMap<String, TimedEntry<V>> = Collections.synchronizedMap(
+            object : LinkedHashMap<String, TimedEntry<V>>(maxEntries, 0.75f, true) {
+                override fun removeEldestEntry(eldest: Map.Entry<String, TimedEntry<V>>) = size > maxEntries
+            },
+        )
+
+        fun get(key: String): V? {
+            val entry = map[key] ?: return null
+            if (MonotonicClock.nowMs() - entry.atMs <= ttlMs) return entry.value
+            map.remove(key, entry)
+            return null
+        }
+
+        fun put(key: String, value: V) {
+            map[key] = TimedEntry(value, MonotonicClock.nowMs())
+        }
+
+        fun invalidateWhere(predicate: (String) -> Boolean) {
+            synchronized(map) {
+                val it = map.keys.iterator()
+                while (it.hasNext()) {
+                    if (predicate(it.next())) it.remove()
+                }
+            }
+        }
+
+        fun clear() {
+            map.clear()
+        }
+    }
+
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val moodGenreShelfCache = ConcurrentHashMap<String, List<HomeShelf>>()
+    private val suggestionCache = TtlLruCache<JsonObject>(SUGGEST_CACHE_LIMIT, SUGGEST_CACHE_TTL_MS)
+    private val suggestionInFlight = ConcurrentHashMap<String, Deferred<JsonObject>>()
+    private val supplementCache = TtlLruCache<List<HomeShelf>>(8, SUPPLEMENT_CACHE_TTL_MS)
+    private val browseSongsCache = TtlLruCache<SongPage>(BROWSE_CACHE_LIMIT, BROWSE_CACHE_TTL_MS)
+    private val browseSongsInFlight = ConcurrentHashMap<String, Deferred<SongPage>>()
+    private val artistPageCache = TtlLruCache<ArtistPage>(ARTIST_CACHE_LIMIT, ARTIST_CACHE_TTL_MS)
+    private val artistPageInFlight = ConcurrentHashMap<String, Deferred<ArtistPage>>()
+    private val moodAndGenresCache = TtlLruCache<List<MoodGenreSection>>(4, MOOD_GENRE_CACHE_TTL_MS)
+
+    private fun sessionKey(): String =
+        "${Innertube.cookie?.hashCode() ?: 0}:${Innertube.currentLanguage}:${Innertube.currentRegion}"
+
+    fun clearBrowseCaches() {
+        suggestionCache.clear()
+        supplementCache.clear()
+        browseSongsCache.clear()
+        artistPageCache.clear()
+        moodAndGenresCache.clear()
+        moodGenreShelfCache.clear()
+    }
+
+    private fun invalidateBrowse(browseId: String) {
+        val clean = browseId.removePrefix("VL")
+        browseSongsCache.invalidateWhere { key ->
+            key.endsWith(":$browseId") || key.endsWith(":VL$clean") || key.endsWith(":$clean")
+        }
+    }
+
+    private suspend fun <T> coalesced(
+        inFlight: ConcurrentHashMap<String, Deferred<T>>,
+        key: String,
+        block: suspend () -> T,
+    ): T {
+        inFlight[key]?.let { return it.await() }
+        val job = repoScope.async(start = CoroutineStart.LAZY) { block() }
+        val existing = inFlight.putIfAbsent(key, job)
+        if (existing != null) {
+            job.cancel()
+            return existing.await()
+        }
+        job.invokeOnCompletion { inFlight.remove(key, job) }
+        job.start()
+        return job.await()
+    }
     // Includes unchanged video fallbacks as well as successful matches. The
     // queue prefetcher asks before a track becomes current; remembering its
     // answer makes the eventual player switch use the exact rendition whose
@@ -90,8 +185,12 @@ object YtMusicRepository {
     suspend fun homeRecentlyPlayed(): Result<HomeShelf?> = call("home:recent") { recentlyPlayed() }
 
     /** Extra Play shelves are independently fetchable so each can appear as soon as it arrives. */
-    suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> = call("home:$browseId") {
-        shelvesOf(browseId)
+    suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> {
+        val cacheKey = "${sessionKey()}:$browseId"
+        supplementCache.get(cacheKey)?.let { return Result.success(it) }
+        return call("home:$browseId") {
+            shelvesOf(browseId)
+        }.onSuccess { supplementCache.put(cacheKey, it) }
     }
 
     val HOME_SUPPLEMENT_BROWSE_IDS = listOf(
@@ -301,8 +400,12 @@ object YtMusicRepository {
         InnertubeParser.parseHome(Innertube.browse(browseId))
 
     /** The server-defined mood and genre categories used by Explore. */
-    suspend fun moodAndGenres(): Result<List<MoodGenreSection>> = call("moods-and-genres") {
-        InnertubeParser.parseMoodAndGenres(Innertube.browse("FEmusic_moods_and_genres"))
+    suspend fun moodAndGenres(): Result<List<MoodGenreSection>> {
+        val cacheKey = sessionKey()
+        moodAndGenresCache.get(cacheKey)?.let { return Result.success(it) }
+        return call("moods-and-genres") {
+            InnertubeParser.parseMoodAndGenres(Innertube.browse("FEmusic_moods_and_genres"))
+        }.onSuccess { moodAndGenresCache.put(cacheKey, it) }
     }
 
     /**
@@ -370,6 +473,17 @@ object YtMusicRepository {
         is SearchResult.Browse -> "b:${item.browseId}"
     }
 
+    private suspend fun fetchSuggestionsCoalesced(input: String): JsonObject {
+        val normalized = input.trim()
+        val key = "${sessionKey()}:$normalized"
+        suggestionCache.get(key)?.let { return it }
+        return coalesced(suggestionInFlight, key) {
+            Innertube.searchSuggestions(input).also { response ->
+                suggestionCache.put(key, response)
+            }
+        }
+    }
+
     /**
      * What YouTube Music would suggest completing [input] to, for the search
      * field's typeahead. Unfiltered on purpose: a suggestion is a query, and
@@ -377,7 +491,7 @@ object YtMusicRepository {
      */
     suspend fun searchSuggestions(input: String): Result<List<String>> =
         call("suggest") {
-            InnertubeParser.parseSearchSuggestions(Innertube.searchSuggestions(input))
+            InnertubeParser.parseSearchSuggestions(fetchSuggestionsCoalesced(input))
         }
 
     /**
@@ -398,7 +512,7 @@ object YtMusicRepository {
      */
     suspend fun searchTypeahead(input: String): Result<SearchPage> =
         call("typeahead:$input") {
-            val cards = InnertubeParser.parseSearchSuggestionEntities(Innertube.searchSuggestions(input))
+            val cards = InnertubeParser.parseSearchSuggestionEntities(fetchSuggestionsCoalesced(input))
                 .distinctBy { it.identityKey() }
             if (cards.isNotEmpty()) return@call SearchPage(cards, continuation = null)
             InnertubeParser.parseSearchPage(
@@ -742,17 +856,25 @@ object YtMusicRepository {
      * first response. The rest arrives behind a page that is by then already
      * being read — see [moreSongs].
      */
-    suspend fun browseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
-        val response = Innertube.browse(browseId)
-        val page = if (browseId.startsWith("MPREb")) {
-            albumPageOf(response)
-        } else {
-            pageOf(response)
+    suspend fun browseSongs(browseId: String): Result<SongPage> {
+        val cacheKey = "${sessionKey()}:$browseId"
+        browseSongsCache.get(cacheKey)?.let { return Result.success(it) }
+        return call("browse:$browseId") {
+            coalesced(browseSongsInFlight, cacheKey) {
+                val response = Innertube.browse(browseId)
+                val page = if (browseId.startsWith("MPREb")) {
+                    albumPageOf(response)
+                } else {
+                    pageOf(response)
+                }
+                // Only a playlist has an owner in the sense that matters — see
+                // parsePlaylistOwned — and only its own first response can be asked.
+                val resolved = if (!browseId.startsWith("VL")) page
+                else page.copy(owned = InnertubeParser.parsePlaylistOwned(response))
+                browseSongsCache.put(cacheKey, resolved)
+                resolved
+            }
         }
-        // Only a playlist has an owner in the sense that matters — see
-        // parsePlaylistOwned — and only its own first response can be asked.
-        if (!browseId.startsWith("VL")) page
-        else page.copy(owned = InnertubeParser.parsePlaylistOwned(response))
     }
 
     /**
@@ -998,7 +1120,10 @@ object YtMusicRepository {
     }
 
     suspend fun rate(videoId: String, status: LikeStatus): Result<Unit> =
-        call("rate:$videoId") { Innertube.rate(videoId, status) }
+        call("rate:$videoId") {
+            Innertube.rate(videoId, status)
+            invalidateBrowse(LIKED_MUSIC)
+        }
 
     /** Adds or removes a track from the library; [token] says which. */
     suspend fun setLibraryStatus(token: String): Result<Unit> =
@@ -1018,7 +1143,10 @@ object YtMusicRepository {
         call("library-state:$browseId") { InnertubeParser.parseLibraryState(Innertube.browse(browseId)) }
 
     suspend fun setSaved(playlistId: String, saved: Boolean): Result<Unit> =
-        call("library:$playlistId") { Innertube.ratePlaylist(playlistId, saved) }
+        call("library:$playlistId") {
+            Innertube.ratePlaylist(playlistId, saved)
+            invalidateBrowse(playlistId)
+        }
 
     /**
      * Subscribes to an artist's channel, or unsubscribes. [channelId] is the one
@@ -1026,7 +1154,10 @@ object YtMusicRepository {
      * [com.music.bitchord.data.model.SubscriptionState].
      */
     suspend fun setSubscribed(channelId: String, subscribed: Boolean): Result<Unit> =
-        call("subscription:$channelId") { Innertube.setSubscribed(channelId, subscribed) }
+        call("subscription:$channelId") {
+            Innertube.setSubscribed(channelId, subscribed)
+            artistPageCache.invalidateWhere { it.endsWith(":$channelId") }
+        }
 
     /**
      * The playlists a track can be added to. Paged because accounts with long
@@ -1063,7 +1194,9 @@ object YtMusicRepository {
         playlistId: String,
         videoIds: List<String>,
     ): Result<Map<String, String>> =
-        call("playlist:add") { Innertube.addToPlaylist(playlistId, videoIds) }
+        call("playlist:add") {
+            Innertube.addToPlaylist(playlistId, videoIds).also { invalidateBrowse(playlistId) }
+        }
 
     /** [entries] are (setVideoId, videoId) pairs — see [Song.setVideoId]. */
     suspend fun removeFromPlaylist(
@@ -1071,6 +1204,7 @@ object YtMusicRepository {
         entries: List<Pair<String, String>>,
     ): Result<Unit> = call("playlist:remove") {
         Innertube.removeFromPlaylist(playlistId, entries)
+        invalidateBrowse(playlistId)
     }
 
     /**
@@ -1116,15 +1250,22 @@ object YtMusicRepository {
         playlistMoves(current, target).chunked(MOVE_BATCH).forEach { batch ->
             Innertube.movePlaylistItems(playlistId, batch)
         }
+        invalidateBrowse(playlistId)
     }
 
     private const val MOVE_BATCH = 50
 
     suspend fun renamePlaylist(playlistId: String, title: String): Result<Unit> =
-        call("playlist:rename") { Innertube.renamePlaylist(playlistId, title) }
+        call("playlist:rename") {
+            Innertube.renamePlaylist(playlistId, title)
+            invalidateBrowse(playlistId)
+        }
 
     suspend fun deletePlaylist(playlistId: String): Result<Unit> =
-        call("playlist:delete") { Innertube.deletePlaylist(playlistId) }
+        call("playlist:delete") {
+            Innertube.deletePlaylist(playlistId)
+            invalidateBrowse(playlistId)
+        }
 
     /**
      * Artist page. The landing page only lists ~5 songs, so the linked
@@ -1132,35 +1273,43 @@ object YtMusicRepository {
      * full release shelves (Albums, Singles & EPs) are fetched to populate
      * their complete discography.
      */
-    suspend fun artistPage(browseId: String): Result<ArtistPage> = call("artist:$browseId") {
-        val page = InnertubeParser.parseArtistPage(Innertube.browse(browseId))
-        coroutineScope {
-            val fullSongsDeferred = async {
-                page.moreSongsBrowseId?.let { playlistId ->
-                    runCatching { songsPaged(playlistId) }.getOrNull()
-                }
-            }
-            val shelvesDeferred = page.sections.map { shelf ->
-                async {
-                    val moreBrowseId = shelf.moreBrowseId
-                    if (moreBrowseId != null) {
-                        val fullItems = runCatching {
-                            itemsPaged(moreBrowseId, shelf.moreParams)
-                        }.getOrNull()
-                        if (!fullItems.isNullOrEmpty()) {
-                            shelf.copy(items = fullItems)
-                        } else {
-                            shelf
+    suspend fun artistPage(browseId: String): Result<ArtistPage> {
+        val cacheKey = "${sessionKey()}:$browseId"
+        artistPageCache.get(cacheKey)?.let { return Result.success(it) }
+        return call("artist:$browseId") {
+            coalesced(artistPageInFlight, cacheKey) {
+                val page = InnertubeParser.parseArtistPage(Innertube.browse(browseId))
+                coroutineScope {
+                    val fullSongsDeferred = async {
+                        page.moreSongsBrowseId?.let { playlistId ->
+                            runCatching { songsPaged(playlistId) }.getOrNull()
                         }
-                    } else {
-                        shelf
                     }
+                    val shelvesDeferred = page.sections.map { shelf ->
+                        async {
+                            val moreBrowseId = shelf.moreBrowseId
+                            if (moreBrowseId != null) {
+                                val fullItems = runCatching {
+                                    itemsPaged(moreBrowseId, shelf.moreParams)
+                                }.getOrNull()
+                                if (!fullItems.isNullOrEmpty()) {
+                                    shelf.copy(items = fullItems)
+                                } else {
+                                    shelf
+                                }
+                            } else {
+                                shelf
+                            }
+                        }
+                    }
+                    val fullSongs = fullSongsDeferred.await()
+                    val fullShelves = shelvesDeferred.awaitAll()
+                    val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
+                    val resolved = page.copy(songs = resolvedSongs, sections = fullShelves)
+                    artistPageCache.put(cacheKey, resolved)
+                    resolved
                 }
             }
-            val fullSongs = fullSongsDeferred.await()
-            val fullShelves = shelvesDeferred.awaitAll()
-            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
-            page.copy(songs = resolvedSongs, sections = fullShelves)
         }
     }
 

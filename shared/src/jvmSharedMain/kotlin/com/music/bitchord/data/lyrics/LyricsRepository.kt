@@ -12,7 +12,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -95,6 +97,13 @@ object LyricsRepository {
     private const val LINE_UPGRADE_GRACE_MS = 2_400L
     private const val ISRC_CROSSFEED_WAIT_MS = 1_500L
 
+    /** Optional cache directory for persistent compressed lyrics cache across restarts. */
+    var cacheDir: File?
+        get() = LyricsDiskCache.cacheDir
+        set(value) {
+            LyricsDiskCache.cacheDir = value
+        }
+
     private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight = ConcurrentHashMap<LookupKey, InFlightLookup>()
     private val resultCache: MutableMap<LookupKey, Result> = Collections.synchronizedMap(
@@ -173,6 +182,23 @@ object LyricsRepository {
             onPreliminaryResult?.invoke(cached)
             onSourceResult?.invoke(cached.source, cached)
             return cached
+        }
+
+        val diskCached = withContext(Dispatchers.IO) {
+            LyricsDiskCache.get(
+                videoId = videoId,
+                title = searchTitle,
+                artist = searchArtist,
+                durationSeconds = durationMs / 1_000L,
+                sequence = sequence,
+                prioritizeSyllableSync = prioritizeSyllableSync,
+            )
+        }
+        if (diskCached != null) {
+            synchronized(resultCache) { resultCache[key] = diskCached }
+            onPreliminaryResult?.invoke(diskCached)
+            onSourceResult?.invoke(diskCached.source, diskCached)
+            return diskCached
         }
 
         val callbackBundle = LookupListeners(
@@ -269,6 +295,17 @@ object LyricsRepository {
                         )
                         if (found != null) {
                             resultCache[key] = found
+                            sharedScope.launch {
+                                LyricsDiskCache.put(
+                                    videoId = videoId,
+                                    title = searchTitle,
+                                    artist = searchArtist,
+                                    durationSeconds = durationMs / 1_000L,
+                                    sequence = sequence,
+                                    prioritizeSyllableSync = prioritizeSyllableSync,
+                                    result = found,
+                                )
+                            }
                         }
                         fresh.deferred.complete(found)
                     } catch (cancelled: CancellationException) {

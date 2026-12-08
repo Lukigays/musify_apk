@@ -373,6 +373,7 @@ object StreamResolver {
      * hearing now that there is a session to send.
      */
     fun onSessionChanged() {
+        FastPlayerClient.onSessionChanged()
         InnerTubeXResolver.onSessionChanged()
         unplayable.clear()
         UploadedTracks.clear()
@@ -441,14 +442,15 @@ object StreamResolver {
     private suspend fun resolveUncached(videoId: String): Stream {
         val resolveStart = MonotonicClock.nowMs()
         val stream = try {
-            timed("$videoId InnerTubeX") { innerTubeXStreamAllowingUploads(videoId) }
-                ?.let { found ->
-                    // A live broadcast's adaptive URL is one window of a stream
-                    // that keeps growing: it plays the few seconds that exist
-                    // and then ends. Live is played from its HLS playlist.
-                    if (!isLiveUrl(found.url)) found
-                    else timed("$videoId live HLS") { liveHlsStream(videoId) } ?: found
-                }
+            timed("$videoId FastPlayer") { fastPlayerStream(videoId, maxKbps()) }
+                ?: timed("$videoId InnerTubeX") { innerTubeXStreamAllowingUploads(videoId) }
+                    ?.let { found ->
+                        // A live broadcast's adaptive URL is one window of a stream
+                        // that keeps growing: it plays the few seconds that exist
+                        // and then ends. Live is played from its HLS playlist.
+                        if (!isLiveUrl(found.url)) found
+                        else timed("$videoId live HLS") { liveHlsStream(videoId) } ?: found
+                    }
                 ?: run {
                     TrackLog.w(TAG, "InnerTubeX found no usable stream for $videoId; falling back to extraction")
                     timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
@@ -595,9 +597,58 @@ object StreamResolver {
         return innerTubeXStream(videoId, maxKbps, requireM4a)
     }
 
+    /**
+     * Fast unciphered `VISIONOS` / `IOS_PRODUCER` player path (no QuickJS solver, no PoToken).
+     * Verifies past the 1 MiB auth boundary once per session, then resolves in a single HTTP POST.
+     */
+    private suspend fun fastPlayerStream(
+        videoId: String,
+        maxKbps: Int = maxKbps(),
+        requireM4a: Boolean = false,
+    ): Stream? {
+        if (UploadedTracks.contains(videoId)) return null
+        if (premiumAudio() && !requireM4a && maxKbps >= 220) return null
+
+        val minted = try {
+            FastPlayerClient.resolve(videoId, maxKbps, requireM4a)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.d(TAG, "FastPlayer failed for $videoId: ${e.message}")
+            return null
+        } ?: return null
+
+        if (isLiveUrl(minted.url)) return null
+
+        if (!FastPlayerClient.sessionVerifiedPastAuthBoundary) {
+            val verdict = timed("$videoId FastPlayer ${minted.clientName} probe") { probe(minted.url) }
+            when (verdict) {
+                Probe.OK -> {
+                    FastPlayerClient.sessionVerifiedPastAuthBoundary = true
+                }
+                Probe.REFUSED -> {
+                    FastPlayerClient.onRefused(minted.url, 403)
+                    return null
+                }
+                Probe.UNREACHABLE -> {
+                    FastPlayerClient.exclude(videoId)
+                    return null
+                }
+            }
+        }
+        TrackLog.d(TAG, "resolved $videoId via FastPlayer ${minted.clientName} @ ${minted.kbps}kbps")
+        return Stream(minted.url, minted.kbps, minted.mimeType, minted.loudnessDb)
+    }
+
+    /** Whether direct unciphered `VISIONOS` resolution is active for this session. */
+    val fastResolveActive: Boolean
+        get() = !FastPlayerClient.sessionCutOff && !(premiumAudio() && maxKbps() >= 220)
+
     /** The headers a media fetch for [url] must carry to match whoever minted it. */
     fun mediaHeadersFor(url: String): Map<String, String> =
-        InnerTubeXResolver.headersFor(url) ?: PlayerClient.forStreamUrl(url).mediaHeaders()
+        FastPlayerClient.headersFor(url)
+            ?: InnerTubeXResolver.headersFor(url)
+            ?: PlayerClient.forStreamUrl(url).mediaHeaders()
 
     private const val INNERTUBEX_ATTEMPTS = 3
 
@@ -713,6 +764,13 @@ object StreamResolver {
             // no client has an MP4 for will not have one in five minutes either,
             // while an MP4 that won't probe is a bad afternoon on Google's side.
             var offered = false
+
+            fastPlayerStream(videoId, maxKbps, requireM4a)
+                ?.takeIf { if (requireM4a) it.downloadExtension == "m4a" else it.downloadExtension == "webm" }
+                ?.let { fast ->
+                    offered = true
+                    if (fast.kbps <= maxKbps) return@withContext fast
+                }
 
             // InnerTubeX hands back its best rung of the container asked for, and
             // has no ceiling of its own. Within the setting's ceiling it is the
@@ -960,7 +1018,8 @@ object StreamResolver {
         // them. A module's stream URL answering 404 is that server's business,
         // and must not bench a YouTube client.
         if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
-        val videoId = InnerTubeXResolver.onRefused(url)
+        val videoId = FastPlayerClient.onRefused(url, responseCode)
+            ?: InnerTubeXResolver.onRefused(url)
             // The map is a latency cache of a few dozen entries, so finding the
             // way back from a URL costs nothing worth measuring.
             ?: recent.entries.firstOrNull { it.value.url == url }?.key

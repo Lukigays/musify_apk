@@ -12,6 +12,7 @@ import com.music.bitchord.auth.profileId
 import com.music.bitchord.auth.sessionId
 import com.music.bitchord.auth.adjacentProfile
 import com.music.bitchord.data.AppUpdateChecker
+import com.music.bitchord.data.HomeFeedCache
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
@@ -1984,24 +1985,76 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadHome() {
         val identity = listenerKey()
         val generation = homeLoadGeneration.incrementAndGet()
-        _home.value = UiState.Loading
         homeContinuation = null
         homeSeenTitles.clear()
         _homeLoadingMore.value = false
         _homeRecentlyPlayedLoading.value = _signedIn.value
-        // The core feed plus one browse per supplement. Recently played is left
-        // out: it has its own skeleton at the head of the page rather than the
-        // one at the tail.
         _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
-        loadTopPicks(identity, rebuild = false)
         viewModelScope.launch {
-            launch {
+            val cached = withContext(Dispatchers.IO) {
+                HomeFeedCache.read(getApplication(), identity)
+            }
+            if (!isCurrentHomeLoad(identity, generation)) return@launch
+
+            val usingWarmCache = cached != null
+            if (cached != null) {
+                homeSeenTitles.addAll(cached.shelves.map { it.title.lowercase(Locale.ROOT) })
+                homeContinuation = cached.continuation
+                _home.value = UiState.Success(cached.shelves)
+                _homePendingShelves.value = 0
+                _homeRecentlyPlayedLoading.value = false
+            } else {
+                _home.value = UiState.Loading
+            }
+            loadTopPicks(identity, rebuild = false)
+
+            // When starting from a warm disk snapshot, buffer fresh shelves cleanly until core
+            // `/browse` arrives so the visible Home feed swaps atomically without flickering.
+            val freshLock = Any()
+            var freshCoreArrived = !usingWarmCache
+            val freshBuffered = mutableListOf<HomeShelf>()
+            var freshRecentBuffered: HomeShelf? = null
+
+            fun commitFreshOrBuffer(shelves: List<HomeShelf>, isCore: Boolean = false, isRecent: Boolean = false) {
+                if (!isCurrentHomeLoad(identity, generation)) return
+                if (!usingWarmCache) {
+                    publishHomeShelves(shelves, prepend = isRecent)
+                    return
+                }
+                synchronized(freshLock) {
+                    if (isCore) {
+                        freshCoreArrived = true
+                        homeSeenTitles.clear()
+                        val merged = mutableListOf<HomeShelf>()
+                        val seen = HashSet<String>()
+                        freshRecentBuffered?.let { rec ->
+                            val k = rec.title.lowercase(Locale.ROOT)
+                            if (seen.add(k)) merged += rec
+                        }
+                        for (s in (shelves + freshBuffered).withoutRepeatsOf(merged)) {
+                            val k = s.title.lowercase(Locale.ROOT)
+                            if (seen.add(k)) merged += s
+                        }
+                        homeSeenTitles.addAll(seen)
+                        if (merged.isNotEmpty()) _home.value = UiState.Success(merged)
+                    } else if (freshCoreArrived) {
+                        publishHomeShelves(shelves, prepend = isRecent)
+                    } else if (isRecent) {
+                        freshRecentBuffered = shelves.firstOrNull()
+                    } else {
+                        freshBuffered += shelves
+                    }
+                }
+            }
+
+            val jobs = mutableListOf<kotlinx.coroutines.Job>()
+            jobs += launch {
                 try {
                     YtMusicRepository.home()
                         .onSuccess { feed ->
                             if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
                             homeContinuation = feed.continuation
-                            publishHomeShelves(feed.shelves)
+                            commitFreshOrBuffer(feed.shelves, isCore = true)
                         }
                         .onFailure { failure ->
                             if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
@@ -2013,12 +2066,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (_signedIn.value) {
-                launch {
+                jobs += launch {
                     YtMusicRepository.homeRecentlyPlayed()
                         .onSuccess { shelf ->
                             if (isCurrentHomeLoad(identity, generation)) {
                                 _homeRecentlyPlayedLoading.value = false
-                                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+                                shelf?.let { commitFreshOrBuffer(listOf(it), isRecent = true) }
                             }
                         }
                         .onFailure {
@@ -2027,13 +2080,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
-                launch {
+                jobs += launch {
                     try {
                         YtMusicRepository.homeSupplement(browseId).onSuccess { shelves ->
-                            if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
+                            if (isCurrentHomeLoad(identity, generation)) commitFreshOrBuffer(shelves)
                         }
                     } finally {
                         homeShelfRequestSettled(identity, generation)
+                    }
+                }
+            }
+            jobs.forEach { it.join() }
+            if (isCurrentHomeLoad(identity, generation)) {
+                val finalShelves = (_home.value as? UiState.Success)?.data
+                if (!finalShelves.isNullOrEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        HomeFeedCache.write(getApplication(), identity, finalShelves, homeContinuation)
                     }
                 }
             }
@@ -2173,6 +2235,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         recent?.await()?.onSuccess { shelf ->
             if (identity == listenerKey()) shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+        }
+        if (identity == listenerKey()) {
+            val current = (_home.value as? UiState.Success)?.data
+            if (!current.isNullOrEmpty()) {
+                withContext(Dispatchers.IO) {
+                    HomeFeedCache.write(getApplication(), identity, current, homeContinuation)
+                }
+            }
         }
     }
 
@@ -2886,15 +2956,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * long enough that "cold" isn't four lookups, short enough that the
          * list is up by the time the thumb has left the key.
          */
-        const val SUGGEST_DEBOUNCE_MS = 180L
+        const val SUGGEST_DEBOUNCE_MS = 140L
 
         /**
-         * Debounce for the parallel media-search pipeline. Slightly longer than
-         * text suggestions so it doesn't fire on every single keystroke — a
-         * full search is heavier than a suggestion request, and the UI only
-         * needs a few results to fill the dropdown.
+         * Debounce for the parallel media-search pipeline. Now shares the coalesced
+         * suggestion lookup in [YtMusicRepository] so firing sooner costs zero extra
+         * suggestion round-trips.
          */
-        const val TYPEAHEAD_MEDIA_DEBOUNCE_MS = 350L
+        const val TYPEAHEAD_MEDIA_DEBOUNCE_MS = 200L
 
         /**
          * Maximum number of live media results shown in the typeahead dropdown.
@@ -3764,6 +3833,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Every resolver verdict and personalised page belongs to the
             // identity that was active before validation succeeded.
             StreamResolver.onSessionChanged()
+            YtMusicRepository.clearBrowseCaches()
             if (wasSignedIn) clearListenerState()
             reloadForAccount()
             loadChannels(force = true)
@@ -3806,6 +3876,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _selectedChannelKey.value = profile.profileId
         _selectedChannelName.value = profile.name
         StreamResolver.onSessionChanged()
+        YtMusicRepository.clearBrowseCaches()
         clearListenerState(restoreCached = true)
         reloadForAccount()
     }
@@ -3930,6 +4001,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // about what an anonymous walk will be told, and the clients stood down
         // for refusing the session deserve a fresh hearing without it.
         StreamResolver.onSessionChanged()
+        YtMusicRepository.clearBrowseCaches()
+        HomeFeedCache.clear(getApplication())
         _signedIn.value = false
         _account.value = null
         Innertube.selectChannel(null, null)

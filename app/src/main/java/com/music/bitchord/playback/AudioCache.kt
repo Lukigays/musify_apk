@@ -48,6 +48,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -91,6 +93,9 @@ object AudioCache {
      * streams, without spending the listener's data on a track they may well
      * skip past.
      */
+    /** Initial burst fetched for the immediate next track (~15-20s Opus) for instant skip. */
+    private const val HEAD_PRELOAD_BYTES = 384L * 1024
+
     private const val PRELOAD_BYTES = 1L * 1024 * 1024
 
     /**
@@ -163,7 +168,18 @@ object AudioCache {
      * skips into a single fetch of wherever the listener lands, and leaves the
      * player's opening burst holding the cache entry alone — see [fetchWhole].
      */
-    private const val PREFETCH_DELAY_MS = 8_000L
+    /**
+     * How soon after a track change read-ahead starts pulling the next track's opening bytes.
+     * Short enough that a skip after ~2s starts at 0ms from disk, long enough to cancel before
+     * wasting bytes when tapping rapidly through a queue.
+     */
+    private const val PREFETCH_DELAY_MS = 1_500L
+
+    /** Delay after the initial 384 KiB head burst before pulling the full track in background. */
+    private const val WHOLE_TRACK_DELAY_MS = 3_500L
+
+    /** Tiny settle window before warming upcoming stream URLs (~70ms each with FastPlayerClient). */
+    private const val URL_WARM_DELAY_MS = 350L
 
     /** How long to leave the player alone with an entry before trying again. */
     private const val RETRY_DELAY_MS = 5_000L
@@ -172,27 +188,14 @@ object AudioCache {
     private const val MAX_ATTEMPTS = 4
 
     /**
-     * How many tracks past the immediate next one get their stream URL warmed
-     * ahead of time. Only the very next track is worth spending bytes on — see
-     * [prefetchQueue] — but resolving a URL costs a handful of small round
-     * trips, not a stream's worth of data, so paying that cost several tracks
-     * early is worth it purely to keep a fast run of skips from ever landing
-     * on a track that has to resolve cold.
-     *
-     * One, not three, and the difference is not the round trips. While every
-     * player client is being refused, *every* warm-up falls through to NewPipe
-     * extraction — the one step in this app that does not share out when it is
-     * run concurrently, but collapses: 1.8s alone against 30.3s with three in
-     * flight. Warming three tracks ahead therefore did not cost three cheap
-     * resolves in the background, it cost the track the listener was waiting on
-     * a thirty-second start. See
-     * [StreamResolver][com.music.bitchord.data.innertube.StreamResolver]'s
-     * extraction gate, which serialises what is left of that.
+     * Maximum upcoming tracks beyond the immediate next whose stream URLs are warmed ahead of
+     * time when direct `FastPlayerClient` resolution is active; degrades dynamically to `1` if
+     * the session falls back to sequential extraction.
      */
-    private const val QUEUE_LOOKAHEAD = 1
+    private const val QUEUE_LOOKAHEAD = 3
 
-    /** Spacing between queued resolves, so warming the queue never competes with the track actually playing. */
-    private const val QUEUE_RESOLVE_STAGGER_MS = 500L
+    /** Spacing between queued resolves so warming the queue never competes with playback. */
+    private const val QUEUE_RESOLVE_STAGGER_MS = 200L
 
     /** How many upcoming tracks are worth gathering for [prefetchQueue] — the caller doesn't need to know why. */
     const val QUEUE_DEPTH = QUEUE_LOOKAHEAD + 1
@@ -202,6 +205,21 @@ object AudioCache {
     private lateinit var appContext: Context
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val initInFlight = AtomicReference<CountDownLatch?>(null)
+    @Volatile
+    private var initialized = false
+
+    fun beginAsyncInit() {
+        if (!initialized) initInFlight.compareAndSet(null, CountDownLatch(1))
+    }
+
+    fun finishAsyncInit() {
+        initInFlight.getAndSet(null)?.countDown()
+    }
+
+    private fun awaitReady() {
+        if (!initialized) initInFlight.get()?.await()
+    }
 
     /**
      * Kept in the app's no-backup files directory, not its cache directory.
@@ -222,48 +240,36 @@ object AudioCache {
      * dropping the spans that named them.
      */
     fun init(context: Context) {
-        appContext = context.applicationContext
-        evictor.maxBytes = AppSettings.audioCacheLimitBytes.value
-        val dir = File(context.noBackupFilesDir, CACHE_DIR_NAME)
-        val databaseProvider = StandaloneDatabaseProvider(context)
-        migrateFromCacheDir(File(context.cacheDir, LEGACY_CACHE_DIR_NAME), dir, databaseProvider)
-        cache = SimpleCache(dir, evictor, databaseProvider)
-        // Builds before album/explicit/video-aware and credit-aware matching
-        // may have cached a completely different recording under a YouTube
-        // track's `#alt` key.
-        // Those bytes otherwise outlive the matcher fix: playback serves them
-        // without resolving, then refuses the correct 320kbps replacement as
-        // no quality gain. Drop only the substitution-capable entries once;
-        // ordinary YouTube cache entries remain warm.
-        val state = context.getSharedPreferences(CACHE_STATE_PREFS, Context.MODE_PRIVATE)
-        // Replaces wiping the whole cache on every app update, which emptied
-        // the Cached songs folder each time a new build was installed. Only a
-        // build that actually changes what a key means, or how its bytes are
-        // laid out, bumps [CACHE_FORMAT]. An install that has never recorded a
-        // format is taken to be current rather than wiped.
-        val format = state.getInt(KEY_CACHE_FORMAT, -1)
-        if (format in 0 until CACHE_FORMAT) {
-            cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
-            TrackLog.d(TAG, "cleared the song cache for cache format $CACHE_FORMAT")
-        }
-        if (format != CACHE_FORMAT) state.edit().putInt(KEY_CACHE_FORMAT, CACHE_FORMAT).apply()
-        if (state.getInt(KEY_MATCHING_SCHEMA, 0) < MATCHING_SCHEMA) {
-            val stale = cache.keys.filter { it.endsWith(ALT_SUFFIX) }
-            stale.forEach { runCatching { cache.removeResource(it) } }
-            state.edit().putInt(KEY_MATCHING_SCHEMA, MATCHING_SCHEMA).apply()
-            TrackLog.d(TAG, "invalidated ${stale.size} source cache entries after matcher upgrade")
-        }
-        // Nothing is playing yet, so a partial addon file has nobody to finish
-        // it — see [dropForeignEntries]. Whole ones stay.
-        dropForeignEntries(keep = emptySet())
-        // A SimpleCache can only be opened once per process, so the ceiling
-        // moves by mutating this evictor rather than reopening the cache —
-        // see [DynamicLruCacheEvictor].
-        scope.launch {
-            AppSettings.audioCacheLimitBytes.collect { maxBytes ->
-                evictor.maxBytes = maxBytes
-                evictor.applyNow(cache)
+        try {
+            appContext = context.applicationContext
+            evictor.maxBytes = AppSettings.audioCacheLimitBytes.value
+            val dir = File(context.noBackupFilesDir, CACHE_DIR_NAME)
+            val databaseProvider = StandaloneDatabaseProvider(context)
+            migrateFromCacheDir(File(context.cacheDir, LEGACY_CACHE_DIR_NAME), dir, databaseProvider)
+            cache = SimpleCache(dir, evictor, databaseProvider)
+            val state = context.getSharedPreferences(CACHE_STATE_PREFS, Context.MODE_PRIVATE)
+            val format = state.getInt(KEY_CACHE_FORMAT, -1)
+            if (format in 0 until CACHE_FORMAT) {
+                cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
+                TrackLog.d(TAG, "cleared the song cache for cache format $CACHE_FORMAT")
             }
+            if (format != CACHE_FORMAT) state.edit().putInt(KEY_CACHE_FORMAT, CACHE_FORMAT).apply()
+            if (state.getInt(KEY_MATCHING_SCHEMA, 0) < MATCHING_SCHEMA) {
+                val stale = cache.keys.filter { it.endsWith(ALT_SUFFIX) }
+                stale.forEach { runCatching { cache.removeResource(it) } }
+                state.edit().putInt(KEY_MATCHING_SCHEMA, MATCHING_SCHEMA).apply()
+                TrackLog.d(TAG, "invalidated ${stale.size} source cache entries after matcher upgrade")
+            }
+            dropForeignEntriesInternal(keep = emptySet())
+            scope.launch {
+                AppSettings.audioCacheLimitBytes.collect { maxBytes ->
+                    evictor.maxBytes = maxBytes
+                    evictor.applyNow(cache)
+                }
+            }
+            initialized = true
+        } finally {
+            finishAsyncInit()
         }
     }
 
@@ -553,7 +559,9 @@ object AudioCache {
      * resolved at all.
      */
     fun originOf(uri: Uri): Origin? {
-        if (!::cache.isInitialized || uri.scheme != "bitchord") return null
+        if (uri.scheme != "bitchord") return null
+        awaitReady()
+        if (!::cache.isInitialized) return null
         val key = keyFactory.buildCacheKey(DataSpec(uri))
         return runCatching { cache.getContentMetadata(key).get(META_ORIGIN, null as String?) }
             .getOrNull()
@@ -571,7 +579,9 @@ object AudioCache {
      * after a restart, or once its choice has expired.
      */
     fun heldByYouTube(key: String?): Boolean {
-        if (key == null || !::cache.isInitialized) return false
+        if (key == null) return false
+        awaitReady()
+        if (!::cache.isInitialized) return false
         return runCatching {
             cache.getCachedSpans(key).isNotEmpty() &&
                 cache.getContentMetadata(key).get(META_ORIGIN, null as String?) == Origin.YOUTUBE.name
@@ -758,6 +768,7 @@ object AudioCache {
      * describes, and there is nothing to keep in step.
      */
     fun recordServed(spec: DataSpec, servedUrl: String) {
+        awaitReady()
         if (!::cache.isInitialized) return
         if (spec.uri.scheme != "bitchord") return
         val mediaId = mediaIdIn(spec.uri) ?: return
@@ -846,6 +857,7 @@ object AudioCache {
      * [SimpleCache], which goes on believing in them until it next reads one.
      */
     suspend fun cachedSongs(): List<CachedSong> = withContext(Dispatchers.IO) {
+        awaitReady()
         if (!::cache.isInitialized) return@withContext emptyList()
         class Entry(
             val origin: Origin,
@@ -923,6 +935,7 @@ object AudioCache {
      * it off the main thread.
      */
     fun holds(mediaId: String): Boolean {
+        awaitReady()
         if (!::cache.isInitialized || mediaId.isBlank()) return false
         return keysOf(mediaId).any { key -> cache.getCachedSpans(key).any { it.isCached } }
     }
@@ -941,6 +954,7 @@ object AudioCache {
      * @return how many entries went.
      */
     suspend fun remove(mediaId: String): Int = withContext(Dispatchers.IO) {
+        awaitReady()
         if (!::cache.isInitialized || mediaId.isBlank()) return@withContext 0
         playedIds.remove(mediaId)
         analysisHeads.remove(mediaId)
@@ -986,7 +1000,9 @@ object AudioCache {
      * several, and a manifest cached by mistake must not become a `.flac`.
      */
     fun completeCopyOf(mediaId: String): CompleteCopy? {
-        if (!::cache.isInitialized || mediaId.isBlank()) return null
+        if (mediaId.isBlank()) return null
+        awaitReady()
+        if (!::cache.isInitialized) return null
         return keysOf(mediaId)
             .filterNot { it.endsWith("#watch") }
             // Never an addon's own file. Those are kept to be *played* — see
@@ -1081,6 +1097,11 @@ object AudioCache {
      *   says nothing about Automix's YouTube Opus heads for the tracks ahead.
      */
     fun dropForeignEntries(keep: Set<String>, keepAnalysis: Boolean = false) {
+        awaitReady()
+        dropForeignEntriesInternal(keep, keepAnalysis)
+    }
+
+    private fun dropForeignEntriesInternal(keep: Set<String>, keepAnalysis: Boolean = false) {
         if (!::cache.isInitialized) return
         scope.launch {
             var dropped = 0
@@ -1184,34 +1205,49 @@ object AudioCache {
      * Local file and content URIs bypass disk caching to prevent redundant writes.
      */
     fun playbackFactory(upstream: DataSource.Factory): DataSource.Factory = DataSource.Factory {
-        val cacheDs = cacheFactory(upstream).createDataSource()
+        val pendingListeners = mutableListOf<androidx.media3.datasource.TransferListener>()
+        var cacheDsBuilt = false
+        val cacheDs by lazy {
+            awaitReady()
+            cacheFactory(upstream).createDataSource().also { ds ->
+                pendingListeners.forEach { ds.addTransferListener(it) }
+                cacheDsBuilt = true
+            }
+        }
         val upstreamDs = upstream.createDataSource()
         object : DataSource {
-            private var activeDs: DataSource = cacheDs
+            private var activeDs: DataSource? = null
 
             override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
-                cacheDs.addTransferListener(transferListener)
+                if (cacheDsBuilt) {
+                    cacheDs.addTransferListener(transferListener)
+                } else {
+                    pendingListeners += transferListener
+                }
                 upstreamDs.addTransferListener(transferListener)
             }
 
             override fun open(dataSpec: DataSpec): Long {
                 val scheme = dataSpec.uri.scheme
-                activeDs = if (scheme == "file" || scheme == "content") {
+                val ds = if (scheme == "file" || scheme == "content") {
                     upstreamDs
                 } else {
+                    awaitReady()
                     settleDirectEntry(dataSpec.uri)
                     cacheDs
                 }
-                return activeDs.open(dataSpec)
+                activeDs = ds
+                return ds.open(dataSpec)
             }
 
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-                activeDs.read(buffer, offset, length)
+                (activeDs ?: upstreamDs).read(buffer, offset, length)
 
-            override fun getUri(): Uri? = activeDs.uri
+            override fun getUri(): Uri? = activeDs?.uri
 
             override fun close() {
-                activeDs.close()
+                activeDs?.close()
+                activeDs = null
             }
         }
     }
@@ -1222,6 +1258,7 @@ object AudioCache {
      * provenance metadata for partial preview clips.
      */
     fun quickPreviewFactory(upstream: DataSource.Factory): DataSource.Factory = DataSource.Factory {
+        awaitReady()
         val upstreamDs = upstream.createDataSource()
         if (!::cache.isInitialized) return@Factory upstreamDs
         val readOnlyCacheDs = CacheDataSource.Factory()
@@ -1396,6 +1433,7 @@ object AudioCache {
      * Null until the cache and the player's upstream exist.
      */
     fun opusShareSource(videoId: String): Pair<DataSource.Factory, Uri>? {
+        awaitReady()
         if (!::cache.isInitialized) return null
         val upstream = upstreamFactory ?: return null
         val factory = CacheDataSource.Factory()
@@ -1483,6 +1521,7 @@ object AudioCache {
             // reverted track resolves through YouTube, which is what it warms.
             val pinnedToYouTube = OriginalVersion.isPinned(next)
             scope.launch {
+                awaitReady()
                 // With substitution on, the *bytes* half above used to be
                 // switched off outright, and the paragraph explaining why is
                 // still correct as far as it goes: read-ahead resolving to
@@ -1522,13 +1561,15 @@ object AudioCache {
                 if (cacheBytes) {
                     launch(TrackLog.about(next)) {
                         delay(PREFETCH_DELAY_MS)
-                        fetch(next, 0, PRELOAD_BYTES)
+                        fetch(next, 0, HEAD_PRELOAD_BYTES)
+                        delay(WHOLE_TRACK_DELAY_MS)
                         fetchWhole(next)
                     }
                 }
                 launch {
-                    delay(PREFETCH_DELAY_MS)
-                    for (id in videoIds.take(QUEUE_LOOKAHEAD + 1).let { if (cacheBytes) it.drop(1) else it }) {
+                    delay(URL_WARM_DELAY_MS)
+                    val lookahead = if (StreamResolver.fastResolveActive) QUEUE_LOOKAHEAD else 1
+                    for (id in videoIds.take(lookahead + 1).let { if (cacheBytes) it.drop(1) else it }) {
                         // A track already pinned to another source has no use
                         // for a YouTube URL: nothing will ask for one, and
                         // minting it spends a client walk to fill a cache entry
@@ -2133,6 +2174,7 @@ object AudioCache {
      * before the bytes are.
      */
     fun contentLengthOf(uri: Uri): Long {
+        awaitReady()
         if (!::cache.isInitialized) return 0L
         val key = keyFactory.buildCacheKey(DataSpec(uri))
         return ContentMetadata.getContentLength(cache.getContentMetadata(key)).coerceAtLeast(0L)
@@ -2148,6 +2190,7 @@ object AudioCache {
      * or when the cached region doesn't start at byte 0.
      */
     fun cachedPrefixBytes(uri: Uri): Long {
+        awaitReady()
         if (!::cache.isInitialized) return 0L
         val key = keyFactory.buildCacheKey(DataSpec(uri))
         // Probed over a fixed span rather than the content length. The length is
@@ -2191,6 +2234,7 @@ object AudioCache {
      * where a shared beat grid would put every anchor seconds off.
      */
     fun renditionsOf(uri: Uri): List<Rendition> {
+        awaitReady()
         if (!::cache.isInitialized) return emptyList()
         val videoId = uri.getQueryParameter("v")
             ?: return listOfNotNull(renditionFor(keyFactory.buildCacheKey(DataSpec(uri))))

@@ -27,6 +27,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * One configured source: which protocol, which index.
@@ -159,24 +161,45 @@ object SourceRegistry {
      */
     private var instances: Map<String, MusicSource> = emptyMap()
 
+    private val initInFlight = AtomicReference<CountDownLatch?>(null)
+    @Volatile
+    private var initialized = false
+
+    fun beginAsyncInit() {
+        if (!initialized) initInFlight.compareAndSet(null, CountDownLatch(1))
+    }
+
+    fun finishAsyncInit() {
+        initInFlight.getAndSet(null)?.countDown()
+    }
+
+    private fun awaitReady() {
+        if (!initialized) initInFlight.get()?.await()
+    }
+
     fun init(context: Context) {
-        // Same repair and degradation as AuthStore; see EncryptedPrefs.
-        prefs = EncryptedPrefs.open(context, "bitchord_sources", "bitchord_sources_plain")
+        try {
+            // Same repair and degradation as AuthStore; see EncryptedPrefs.
+            prefs = EncryptedPrefs.open(context, "bitchord_sources", "bitchord_sources_plain")
 
-        val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
-        val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
-        val after = sourcesForInit(stored, forceJioSaavnOff = !jioOptInMigrationDone)
+            val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
+            val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
+            val after = sourcesForInit(stored, forceJioSaavnOff = !jioOptInMigrationDone)
 
-        // Publish state and the migration marker in one preferences edit. If a
-        // process dies after recording the marker but before recording the
-        // disabled source, the next launch would otherwise believe the forced
-        // opt-out had already happened and silently restore the old on state.
-        publish(after, persist = false)
-        if (after != stored || !jioOptInMigrationDone) {
-            prefs.edit()
-                .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
-                .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
-                .apply()
+            // Publish state and the migration marker in one preferences edit. If a
+            // process dies after recording the marker but before recording the
+            // disabled source, the next launch would otherwise believe the forced
+            // opt-out had already happened and silently restore the old on state.
+            publish(after, persist = false)
+            if (after != stored || !jioOptInMigrationDone) {
+                prefs.edit()
+                    .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
+                    .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
+                    .apply()
+            }
+            initialized = true
+        } finally {
+            finishAsyncInit()
         }
     }
 
@@ -239,6 +262,7 @@ object SourceRegistry {
      * apply no connection-quality ceiling — see [SourceResolver.forDownload].
      */
     fun active(): List<MusicSource> {
+        awaitReady()
         val unverified = AddonAuth.standingRefusal() != null
         return enabledConfigs(configs.value)
             // Not in the walk at all while it would be refused anyway: an addon
@@ -278,8 +302,9 @@ object SourceRegistry {
      * The second is the one that catches people out — the phone speaker and
      * ordinary Bluetooth don't count as lossless outputs.
      */
-    fun addonsLeftOutOfDownloads(): List<Pair<SourceConfig, DownloadExclusion>> =
-        enabledConfigs(configs.value)
+    fun addonsLeftOutOfDownloads(): List<Pair<SourceConfig, DownloadExclusion>> {
+        awaitReady()
+        return enabledConfigs(configs.value)
             .filter { it.kind == SourceKind.ADDON }
             .mapNotNull { config ->
                 when {
@@ -288,6 +313,7 @@ object SourceRegistry {
                     else -> null
                 }
             }
+    }
 
     /**
      * Records what an addon's manifest said about downloads, lossless output
@@ -383,9 +409,15 @@ object SourceRegistry {
         return ceiling.permits(kind)
     }
 
-    fun instance(configId: String): MusicSource? = instances[configId]
+    fun instance(configId: String): MusicSource? {
+        awaitReady()
+        return instances[configId]
+    }
 
-    fun config(configId: String): SourceConfig? = configs.value.firstOrNull { it.id == configId }
+    fun config(configId: String): SourceConfig? {
+        awaitReady()
+        return configs.value.firstOrNull { it.id == configId }
+    }
 
     /**
      * Drops completed addon track answers for an explicit quality retry.

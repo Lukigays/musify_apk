@@ -8,6 +8,8 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Disk cache for canvas clips — the looping video some releases publish
@@ -41,14 +43,33 @@ object CanvasCache {
     private const val CACHE_LIMIT_BYTES = 150L * 1024 * 1024
 
     private lateinit var cache: SimpleCache
+    private val initInFlight = AtomicReference<CountDownLatch?>(null)
+
+    fun beginAsyncInit() {
+        initInFlight.compareAndSet(null, CountDownLatch(1))
+    }
+
+    fun finishAsyncInit() {
+        initInFlight.getAndSet(null)?.countDown()
+    }
+
+    private fun awaitReady() {
+        if (!::cache.isInitialized) {
+            initInFlight.get()?.await()
+        }
+    }
 
     /** Opened once per process, alongside [com.music.bitchord.playback.AudioCache.init]. */
     fun init(context: Context) {
-        cache = SimpleCache(
-            File(context.cacheDir, "canvas"),
-            LeastRecentlyUsedCacheEvictor(CACHE_LIMIT_BYTES),
-            StandaloneDatabaseProvider(context),
-        )
+        try {
+            cache = SimpleCache(
+                File(context.cacheDir, "canvas"),
+                LeastRecentlyUsedCacheEvictor(CACHE_LIMIT_BYTES),
+                StandaloneDatabaseProvider(context),
+            )
+        } finally {
+            finishAsyncInit()
+        }
     }
 
     /**
@@ -59,8 +80,12 @@ object CanvasCache {
      * choice [com.music.bitchord.playback.AudioCache] makes for audio.
      */
     fun dataSourceFactory(upstream: DataSource.Factory): DataSource.Factory =
-        CacheDataSource.Factory()
-            .setCache(cache)
-            .setUpstreamDataSourceFactory(upstream)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        DataSource.Factory {
+            awaitReady()
+            CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(upstream)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .createDataSource()
+        }
 }
