@@ -442,7 +442,7 @@ fun SongActionsMenu(
                     onClick = openSoundStyle,
                 )
             }
-            if (showAudioEffects) {
+            if (showAudioEffects && onSoundStyle == null) {
                 ActionRow(
                     icon = SfIcons.Sliders,
                     label = stringResource(R.string.audio_effects_menu),

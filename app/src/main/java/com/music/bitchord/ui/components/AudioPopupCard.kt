@@ -61,6 +61,8 @@ internal fun AudioPopupCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     showHeaderRule: Boolean = subtitle == null,
+    headerLeading: (@Composable () -> Unit)? = null,
+    headerTrailing: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -103,32 +105,44 @@ internal fun AudioPopupCard(
                     onClick = {},
                 ),
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = if (subtitle != null) 19.dp else 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(horizontal = 12.dp, vertical = if (subtitle != null) 19.dp else 16.dp),
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                )
-                if (subtitle != null) {
+                if (headerLeading != null) {
+                    Box(Modifier.align(Alignment.CenterStart)) { headerLeading() }
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = if (headerLeading != null || headerTrailing != null) 34.dp else 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
-                        text = subtitle,
-                        modifier = Modifier.padding(top = 4.dp),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.W600,
                         ),
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = Color.White,
                         textAlign = TextAlign.Center,
                     )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            modifier = Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                            ),
+                            color = Color.White.copy(alpha = 0.7f),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+                if (headerTrailing != null) {
+                    Box(Modifier.align(Alignment.CenterEnd)) { headerTrailing() }
                 }
             }
 
