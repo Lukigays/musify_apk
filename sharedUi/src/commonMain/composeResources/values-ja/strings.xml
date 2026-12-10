@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">曲を検索</string>
     <string name="search_a_song_subtitle">周囲の音楽やハミング・口笛・歌を10〜15秒聴かせます</string>
+    <string name="sound_style">サウンドスタイル</string>
+    <string name="sound_style_normal">通常</string>
 </resources>

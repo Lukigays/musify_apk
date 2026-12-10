@@ -1523,4 +1523,22 @@
     <string name="melody_cache_clear_title">学習済みメロディを削除</string>
     <string name="melody_cache_count">%1$d 曲をオフライン保存中</string>
     <string name="melody_cache_cleared">メロディキャッシュを削除しました</string>
+    <string name="ok">OK</string>
+    <string name="sound_style">サウンドスタイル</string>
+    <string name="sound_style_subtitle">リアルタイムの没入型DSPサウンドを選択</string>
+    <string name="sound_style_normal">通常</string>
+    <string name="sound_style_normal_desc">元の音</string>
+    <string name="sound_style_sped_up">スピードアップ</string>
+    <string name="sound_style_sped_up_desc">速く・高音に</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">遅く・低音でエコー付き</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">さらに速く・高音に</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">温かく柔らかく、少しゆっくり</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">音が頭の周りを回転します。ヘッドホン推奨。</string>
+    <string name="sound_style_concert">コンサート</string>
+    <string name="sound_style_concert_desc">大きなホールのような響き</string>
+    <string name="sound_style_custom">カスタム</string>
 </resources>

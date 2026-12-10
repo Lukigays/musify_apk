@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">חיפוש שיר</string>
     <string name="search_a_song_subtitle">השמיעו מוזיקה, זמזמו, שרקו או שירו כ-10–15 שניות</string>
+    <string name="sound_style">סגנון שמע</string>
+    <string name="sound_style_normal">רגיל</string>
 </resources>

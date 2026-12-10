@@ -320,4 +320,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">노래 검색</string>
     <string name="search_a_song_subtitle">주변 음악을 들려주거나 10~15초간 흥얼거리기, 휘파람 또는 노래 부르기</string>
+    <string name="sound_style">사운드 스타일</string>
+    <string name="sound_style_normal">일반</string>
 </resources>

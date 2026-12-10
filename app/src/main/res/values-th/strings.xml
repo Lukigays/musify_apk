@@ -1523,4 +1523,22 @@
     <string name="melody_cache_clear_title">Clear learned melodies</string>
     <string name="melody_cache_count">%1$d learned melodies cached offline</string>
     <string name="melody_cache_cleared">Learned melody cache cleared</string>
+    <string name="ok">ตกลง</string>
+    <string name="sound_style">สไตล์เสียง</string>
+    <string name="sound_style_subtitle">เลือกโปรไฟล์เสียง DSP แบบเรียลไทม์</string>
+    <string name="sound_style_normal">ปกติ</string>
+    <string name="sound_style_normal_desc">เสียงต้นฉบับ</string>
+    <string name="sound_style_sped_up">เร่งความเร็ว</string>
+    <string name="sound_style_sped_up_desc">เร็วขึ้นและเสียงสูงขึ้น</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">ช้าลงและทุ้มลง พร้อมเสียงก้อง</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">เร็วและเสียงสูงขึ้นมาก</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">อบอุ่น นุ่มนวล ช้าลงเล็กน้อย</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">เสียงหมุนรอบศีรษะ โปรดใช้หูฟัง</string>
+    <string name="sound_style_concert">คอนเสิร์ต</string>
+    <string name="sound_style_concert_desc">เสียงเหมือนอยู่ในฮอลล์ใหญ่</string>
+    <string name="sound_style_custom">กำหนดเอง</string>
 </resources>

@@ -1547,4 +1547,22 @@
     <string name="melody_cache_clear_title">Clear learned melodies</string>
     <string name="melody_cache_count">%1$d learned melodies cached offline</string>
     <string name="melody_cache_cleared">Learned melody cache cleared</string>
+    <string name="ok">Tamam</string>
+    <string name="sound_style">Ses stili</string>
+    <string name="sound_style_subtitle">Gerçek zamanlı sürükleyici DSP ses profili seçin</string>
+    <string name="sound_style_normal">Normal</string>
+    <string name="sound_style_normal_desc">Orijinal ses</string>
+    <string name="sound_style_sped_up">Hızlandırılmış</string>
+    <string name="sound_style_sped_up_desc">Daha hızlı ve tiz</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">Daha yavaş ve pes, yankılı</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">Çok daha hızlı ve tiz</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">Sıcak, yumuşak, biraz daha yavaş</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">Ses başınızın etrafında döner. Kulaklık kullanın.</string>
+    <string name="sound_style_concert">Konser</string>
+    <string name="sound_style_concert_desc">Büyük bir salon gibi duyulur</string>
+    <string name="sound_style_custom">Özel</string>
 </resources>

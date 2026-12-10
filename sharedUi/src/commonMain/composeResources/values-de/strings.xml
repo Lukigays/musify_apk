@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">Lied suchen</string>
     <string name="search_a_song_subtitle">Musik abspielen, summen, pfeifen oder singen (ca. 10–15 Sek.)</string>
+    <string name="sound_style">Klangstil</string>
+    <string name="sound_style_normal">Normal</string>
 </resources>

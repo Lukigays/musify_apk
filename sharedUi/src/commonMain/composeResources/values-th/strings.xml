@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">ค้นหาเพลง</string>
     <string name="search_a_song_subtitle">เปิดเพลงที่กำลังเล่น ฮัมเพลง ผิวปาก หรือร้องประมาณ 10–15 วินาที</string>
+    <string name="sound_style">สไตล์เสียง</string>
+    <string name="sound_style_normal">ปกติ</string>
 </resources>

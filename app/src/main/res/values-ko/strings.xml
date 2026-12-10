@@ -1560,4 +1560,22 @@
     <string name="melody_cache_clear_title">학습된 멜로디 지우기</string>
     <string name="melody_cache_count">오프라인 멜로디 %1$d개 저장됨</string>
     <string name="melody_cache_cleared">멜로디 캐시를 지웠습니다</string>
+    <string name="ok">확인</string>
+    <string name="sound_style">사운드 스타일</string>
+    <string name="sound_style_subtitle">실시간 몰입형 DSP 사운드 프로필 선택</string>
+    <string name="sound_style_normal">일반</string>
+    <string name="sound_style_normal_desc">원본 사운드</string>
+    <string name="sound_style_sped_up">빠르게</string>
+    <string name="sound_style_sped_up_desc">더 빠르고 높은 음정</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">더 느리고 낮은 음정, 울림 포함</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">훨씬 더 빠르고 높은 음정</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">따뜻하고 부드럽게, 조금 느리게</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">소리가 머리 주위를 회전합니다. 헤드폰을 사용하세요.</string>
+    <string name="sound_style_concert">콘서트</string>
+    <string name="sound_style_concert_desc">넓은 홀 같은 사운드</string>
+    <string name="sound_style_custom">사용자 지정</string>
 </resources>

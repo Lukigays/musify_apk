@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">गाना खोजें</string>
     <string name="search_a_song_subtitle">पास बजता गाना सुनाएं या 10–15 सेकंड गुनगुनाएं, सीटी बजाएं या गाएं</string>
+    <string name="sound_style">साउंड स्टाइल</string>
+    <string name="sound_style_normal">सामान्य</string>
 </resources>

@@ -1547,4 +1547,22 @@
     <string name="melody_cache_clear_title">Clear learned melodies</string>
     <string name="melody_cache_count">%1$d learned melodies cached offline</string>
     <string name="melody_cache_cleared">Learned melody cache cleared</string>
+    <string name="ok">ठीक है</string>
+    <string name="sound_style">साउंड स्टाइल</string>
+    <string name="sound_style_subtitle">रियल-टाइम इमर्सिव DSP साउंड प्रोफ़ाइल चुनें</string>
+    <string name="sound_style_normal">सामान्य</string>
+    <string name="sound_style_normal_desc">मूल ध्वनि</string>
+    <string name="sound_style_sped_up">तेज़ गति</string>
+    <string name="sound_style_sped_up_desc">तेज़ और ऊँचा सुर</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">धीमा और गहरा, गूंज के साथ</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">काफ़ी तेज़ और ऊँचा सुर</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">गुनगुना, मुलायम, थोड़ा धीमा</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">ध्वनि आपके सिर के चारों ओर घूमती है। हेडफ़ोन उपयोग करें।</string>
+    <string name="sound_style_concert">कॉन्सर्ट</string>
+    <string name="sound_style_concert_desc">बड़े हॉल जैसा साउंड</string>
+    <string name="sound_style_custom">कस्टम</string>
 </resources>

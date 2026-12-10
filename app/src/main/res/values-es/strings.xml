@@ -1548,4 +1548,22 @@
     <string name="melody_cache_clear_title">Borrar melodías guardadas</string>
     <string name="melody_cache_count">%1$d melodías guardadas sin conexión</string>
     <string name="melody_cache_cleared">Caché de melodías borrada</string>
+    <string name="ok">Aceptar</string>
+    <string name="sound_style">Estilo de sonido</string>
+    <string name="sound_style_subtitle">Elige un perfil DSP inmersivo en tiempo real</string>
+    <string name="sound_style_normal">Normal</string>
+    <string name="sound_style_normal_desc">Sonido original</string>
+    <string name="sound_style_sped_up">Acelerado</string>
+    <string name="sound_style_sped_up_desc">Más rápido y agudo</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">Más lento y grave, con eco</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">Mucho más rápido y agudo</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">Cálido, suave, un poco más lento</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">El sonido gira a tu alrededor. Usa auriculares.</string>
+    <string name="sound_style_concert">Concierto</string>
+    <string name="sound_style_concert_desc">Suena como una gran sala</string>
+    <string name="sound_style_custom">Personalizado</string>
 </resources>

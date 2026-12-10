@@ -1523,4 +1523,22 @@
     <string name="melody_cache_clear_title">清除已学习旋律</string>
     <string name="melody_cache_count">已离线缓存 %1$d 首旋律</string>
     <string name="melody_cache_cleared">已清除旋律缓存</string>
+    <string name="ok">确定</string>
+    <string name="sound_style">音效风格</string>
+    <string name="sound_style_subtitle">选择沉浸式实时 DSP 音效配置</string>
+    <string name="sound_style_normal">标准</string>
+    <string name="sound_style_normal_desc">原始音质</string>
+    <string name="sound_style_sped_up">加速</string>
+    <string name="sound_style_sped_up_desc">更快且音调更高</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">更慢更低沉，带混响</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">更快且音调高得多</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">温暖柔和，稍慢一些</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">声音环绕头部旋转，请佩戴耳机。</string>
+    <string name="sound_style_concert">音乐厅</string>
+    <string name="sound_style_concert_desc">宛如置身大型礼堂</string>
+    <string name="sound_style_custom">自定义</string>
 </resources>

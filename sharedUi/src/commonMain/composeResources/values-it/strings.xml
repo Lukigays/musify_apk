@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">Cerca un brano</string>
     <string name="search_a_song_subtitle">Riproduci musica, canticchia, fischietta o canta ~10–15 s</string>
+    <string name="sound_style">Stile audio</string>
+    <string name="sound_style_normal">Normale</string>
 </resources>

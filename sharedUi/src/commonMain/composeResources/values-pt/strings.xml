@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">Pesquisar uma música</string>
     <string name="search_a_song_subtitle">Toque música, cantarole, assobie ou cante por ~10–15 s</string>
+    <string name="sound_style">Estilo de som</string>
+    <string name="sound_style_normal">Normal</string>
 </resources>

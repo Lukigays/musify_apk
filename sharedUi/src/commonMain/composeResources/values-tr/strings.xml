@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">Şarkı ara</string>
     <string name="search_a_song_subtitle">Çalan müziği dinletin veya 10–15 sn mırıldanın, ıslık çalın ya da söyleyin</string>
+    <string name="sound_style">Ses stili</string>
+    <string name="sound_style_normal">Normal</string>
 </resources>

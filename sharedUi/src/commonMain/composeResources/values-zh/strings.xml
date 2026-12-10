@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">搜索歌曲</string>
     <string name="search_a_song_subtitle">播放附近音乐，或哼唱、吹口哨、演唱约 10–15 秒</string>
+    <string name="sound_style">音效风格</string>
+    <string name="sound_style_normal">标准</string>
 </resources>

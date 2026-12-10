@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">Tìm kiếm bài hát</string>
     <string name="search_a_song_subtitle">Phát nhạc, ngân nga, huýt sáo hoặc hát khoảng 10–15 giây</string>
+    <string name="sound_style">Kiểu âm thanh</string>
+    <string name="sound_style_normal">Bình thường</string>
 </resources>

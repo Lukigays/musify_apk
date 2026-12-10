@@ -1547,4 +1547,22 @@
     <string name="melody_cache_clear_title">Gelernte Melodien löschen</string>
     <string name="melody_cache_count">%1$d Melodien offline gespeichert</string>
     <string name="melody_cache_cleared">Melodie-Cache geleert</string>
+    <string name="ok">OK</string>
+    <string name="sound_style">Klangstil</string>
+    <string name="sound_style_subtitle">Immersives Echtzeit-DSP-Klangprofil wählen</string>
+    <string name="sound_style_normal">Normal</string>
+    <string name="sound_style_normal_desc">Originalklang</string>
+    <string name="sound_style_sped_up">Schneller</string>
+    <string name="sound_style_sped_up_desc">Schneller und höher</string>
+    <string name="sound_style_slowed_reverb">Slowed + Reverb</string>
+    <string name="sound_style_slowed_reverb_desc">Langsamer und tiefer, mit Hall</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">Viel schneller und höher</string>
+    <string name="sound_style_lofi">Lo-Fi</string>
+    <string name="sound_style_lofi_desc">Warm, weich, etwas langsamer</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">Klang kreist um deinen Kopf. Kopfhörer nutzen.</string>
+    <string name="sound_style_concert">Konzert</string>
+    <string name="sound_style_concert_desc">Klingt wie ein großer Saal</string>
+    <string name="sound_style_custom">Benutzerdefiniert</string>
 </resources>

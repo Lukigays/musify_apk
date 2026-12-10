@@ -1523,4 +1523,22 @@
     <string name="melody_cache_clear_title">Clear learned melodies</string>
     <string name="melody_cache_count">%1$d learned melodies cached offline</string>
     <string name="melody_cache_cleared">Learned melody cache cleared</string>
+    <string name="ok">OK</string>
+    <string name="sound_style">Kiểu âm thanh</string>
+    <string name="sound_style_subtitle">Chọn cấu hình âm thanh DSP thời gian thực</string>
+    <string name="sound_style_normal">Bình thường</string>
+    <string name="sound_style_normal_desc">Âm thanh gốc</string>
+    <string name="sound_style_sped_up">Tăng tốc</string>
+    <string name="sound_style_sped_up_desc">Nhanh và cao hơn</string>
+    <string name="sound_style_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_style_slowed_reverb_desc">Chậm và trầm hơn, có tiếng vang</string>
+    <string name="sound_style_nightcore">Nightcore</string>
+    <string name="sound_style_nightcore_desc">Nhanh và cao hơn nhiều</string>
+    <string name="sound_style_lofi">Lo-fi</string>
+    <string name="sound_style_lofi_desc">Ấm áp, dịu nhẹ, hơi chậm hơn</string>
+    <string name="sound_style_8d">8D</string>
+    <string name="sound_style_8d_desc">Âm thanh xoay quanh đầu bạn. Hãy dùng tai nghe.</string>
+    <string name="sound_style_concert">Hòa nhạc</string>
+    <string name="sound_style_concert_desc">Nghe như trong khán phòng lớn</string>
+    <string name="sound_style_custom">Tùy chỉnh</string>
 </resources>
