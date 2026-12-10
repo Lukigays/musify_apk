@@ -67,6 +67,7 @@ import com.music.bitchord.data.webdav.WebDavUploads
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.SleepTimer
+import com.music.bitchord.playback.SoundStyleEffect
 import com.music.bitchord.playback.VarispeedLayout
 import com.music.bitchord.playback.VarispeedPreset
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
@@ -139,10 +140,12 @@ fun SongActionsMenu(
      */
     onRemoveFromHistory: (() -> Unit)? = null,
     showSleepTimer: Boolean = false,
+    /** Opens the frosted Sound Style modal dialog (Normal, Sped up, Slowed + reverb, Nightcore, Lo-fi, 8D, Concert). */
+    onSoundStyle: (() -> Unit)? = null,
     /**
      * Shows the real-time Varispeed (pitch-linked speed) and Room Reverb
-     * picker on the main player's menu so Slowed + Reverb and Nightcore can
-     * be toggled without leaving playback.
+     * picker on the main player's menu so fine speed/reverb adjustments can
+     * be made without leaving playback.
      */
     showAudioEffects: Boolean = false,
     /**
@@ -428,11 +431,20 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (showSleepTimer || showAudioEffects || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
+        if (showSleepTimer || onSoundStyle != null || showAudioEffects || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
             if (startsGroup()) IosMenuSeparator()
-            if (showAudioEffects) {
+            onSoundStyle?.let { openSoundStyle ->
                 ActionRow(
                     icon = SfIcons.Waves,
+                    label = stringResource(R.string.sound_style),
+                    value = soundStyleStatus(),
+                    accent = palette.accent,
+                    onClick = openSoundStyle,
+                )
+            }
+            if (showAudioEffects) {
+                ActionRow(
+                    icon = SfIcons.Sliders,
                     label = stringResource(R.string.audio_effects_menu),
                     value = audioEffectsStatus(),
                     accent = palette.accent,
@@ -903,17 +915,45 @@ private fun SleepOption(
 }
 
 @Composable
+private fun soundStyleStatus(): String? {
+    val preset by AppSettings.varispeedPreset.collectAsStateWithLifecycle()
+    val speed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+    val pitchLinked by AppSettings.pitchLinkedSpeed.collectAsStateWithLifecycle()
+    val reverb by AppSettings.roomReverb.collectAsStateWithLifecycle()
+    val effect by AppSettings.soundStyleEffect.collectAsStateWithLifecycle()
+    return when (preset) {
+        VarispeedPreset.OFF -> if (abs(speed - 1f) < 0.005f && !pitchLinked && reverb < 0.005f && effect == SoundStyleEffect.NONE) {
+            null
+        } else {
+            stringResource(R.string.sound_style_custom)
+        }
+        else -> preset.soundStyleTitle()
+    }
+}
+
+@Composable
 private fun audioEffectsStatus(): String? {
     val preset by AppSettings.varispeedPreset.collectAsStateWithLifecycle()
     val speed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val pitchLinked by AppSettings.pitchLinkedSpeed.collectAsStateWithLifecycle()
     val reverb by AppSettings.roomReverb.collectAsStateWithLifecycle()
+    val effect by AppSettings.soundStyleEffect.collectAsStateWithLifecycle()
     return when (preset) {
-        VarispeedPreset.OFF -> if (abs(speed - 1f) < 0.005f && !pitchLinked && reverb < 0.005f) null else formatSpeed(speed)
-        VarispeedPreset.SLOWED_REVERB -> stringResource(R.string.audio_effect_slowed_reverb)
-        VarispeedPreset.NIGHTCORE -> stringResource(R.string.audio_effect_nightcore)
-        VarispeedPreset.SPED_UP_REVERB -> stringResource(R.string.audio_effect_sped_up_reverb)
+        VarispeedPreset.OFF -> if (abs(speed - 1f) < 0.005f && !pitchLinked && reverb < 0.005f && effect == SoundStyleEffect.NONE) null else formatSpeed(speed)
+        VarispeedPreset.SPED_UP,
+        VarispeedPreset.SLOWED_REVERB,
+        VarispeedPreset.NIGHTCORE,
+        VarispeedPreset.LO_FI,
+        VarispeedPreset.EIGHT_D,
+        VarispeedPreset.CONCERT,
+        VarispeedPreset.SPED_UP_REVERB, -> preset.soundStyleTitle()
         VarispeedPreset.CUSTOM -> buildList {
+            when (effect) {
+                SoundStyleEffect.LO_FI -> add(stringResource(R.string.sound_style_lofi))
+                SoundStyleEffect.EIGHT_D -> add(stringResource(R.string.sound_style_8d))
+                SoundStyleEffect.CONCERT -> add(stringResource(R.string.sound_style_concert))
+                SoundStyleEffect.NONE -> Unit
+            }
             if (abs(speed - 1f) >= 0.005f) add(formatSpeed(speed))
             if (reverb >= 0.005f) add("${(reverb * 100f).roundToInt()}%")
             if (isEmpty() && pitchLinked) add(stringResource(R.string.audio_effect_varispeed_short))
@@ -924,37 +964,38 @@ private fun audioEffectsStatus(): String? {
 private fun formatSpeed(speed: Float): String = String.format(Locale.ROOT, "%.2fx", speed)
 
 @Composable
-private fun VarispeedPreset.localizedLabel(): String = stringResource(
-    when (this) {
-        VarispeedPreset.OFF -> R.string.audio_effect_off
-        VarispeedPreset.SLOWED_REVERB -> R.string.audio_effect_slowed_reverb
-        VarispeedPreset.NIGHTCORE -> R.string.audio_effect_nightcore
-        VarispeedPreset.SPED_UP_REVERB -> R.string.audio_effect_sped_up_reverb
-        VarispeedPreset.CUSTOM -> R.string.audio_effect_custom
-    },
-)
+private fun VarispeedPreset.localizedLabel(): String = soundStyleTitle()
 
 /**
- * In-place Varispeed (pitch-linked speed) and Room Reverb picker for the
- * player's ⋯ menu: 1-tap presets for Slowed + Reverb, Nightcore, and Sped Up,
- * plus fine sliders and pitch-link toggle.
+ * In-place Sound Style, Varispeed (pitch-linked speed), and Room Reverb picker
+ * for the player's ⋯ menu: 1-tap presets plus fine sliders and pitch-link toggle.
  */
 @Composable
 private fun AudioEffectsPicker(palette: ArtworkPalette, onBack: () -> Unit) {
     val speed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val pitchLinked by AppSettings.pitchLinkedSpeed.collectAsStateWithLifecycle()
     val reverb by AppSettings.roomReverb.collectAsStateWithLifecycle()
+    val effect by AppSettings.soundStyleEffect.collectAsStateWithLifecycle()
     val preset by AppSettings.varispeedPreset.collectAsStateWithLifecycle()
     val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
 
     val foreground = MaterialTheme.colorScheme.onBackground
     val colors = iosMenuColors()
-    val isModified = abs(speed - 1f) >= 0.005f || pitchLinked || reverb >= 0.005f
+    val isModified = abs(speed - 1f) >= 0.005f ||
+        pitchLinked ||
+        reverb >= 0.005f ||
+        effect != SoundStyleEffect.NONE
 
     val subtitle = if (!isModified) {
         stringResource(R.string.audio_effects_subtitle_idle)
     } else {
         buildList {
+            when (effect) {
+                SoundStyleEffect.LO_FI -> add(stringResource(R.string.sound_style_lofi))
+                SoundStyleEffect.EIGHT_D -> add(stringResource(R.string.sound_style_8d))
+                SoundStyleEffect.CONCERT -> add(stringResource(R.string.sound_style_concert))
+                SoundStyleEffect.NONE -> Unit
+            }
             add(formatSpeed(speed))
             if (pitchLinked) add(stringResource(R.string.audio_effect_varispeed_short))
             if (reverb >= 0.005f) {
@@ -971,10 +1012,13 @@ private fun AudioEffectsPicker(palette: ArtworkPalette, onBack: () -> Unit) {
         )
         HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
 
-        VarispeedPreset.SELECTABLE.forEach { option ->
+        VarispeedPreset.SOUND_STYLES.forEach { option ->
             val summary = when (option) {
-                VarispeedPreset.OFF -> formatSpeed(option.speed)
+                VarispeedPreset.OFF,
+                VarispeedPreset.SPED_UP,
                 VarispeedPreset.NIGHTCORE -> formatSpeed(option.speed)
+                VarispeedPreset.EIGHT_D -> "${stringResource(R.string.sound_style_8d)} · ${(option.reverb * 100f).roundToInt()}%"
+                VarispeedPreset.CONCERT -> "${stringResource(R.string.sound_style_concert)} · ${(option.reverb * 100f).roundToInt()}%"
                 else -> "${formatSpeed(option.speed)} · ${(option.reverb * 100f).roundToInt()}%"
             }
             IosMenuRow(

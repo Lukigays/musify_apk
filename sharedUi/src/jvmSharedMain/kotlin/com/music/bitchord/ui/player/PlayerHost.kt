@@ -165,6 +165,16 @@ interface PlayerHost {
     @Composable
     fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) = Unit
 
+    /** Whether real-time Sound Style presets (8D, Lo-fi, Concert, Slowed + reverb, Nightcore) exist here. */
+    val soundStyleAvailable: Boolean get() = false
+
+    /** Localized label of the active Sound Style preset, or null for Normal / default. */
+    val soundStyleName: StateFlow<String?> get() = NoSoundStyle
+
+    /** Modal selector for Sound Style presets, rendered over the player. */
+    @Composable
+    fun SoundStyleDialog(hazeState: HazeState, onDismiss: () -> Unit) = Unit
+
     /**
      * The ⋯ menu's frost for the player's drawers and popups — see
      * [PlayerFrost]. Null where the platform can't draw it, and the drawers
@@ -228,6 +238,8 @@ data class PosterStudioRequest(
 )
 
 private val NoCast = MutableStateFlow(CastUi())
+
+private val NoSoundStyle = MutableStateFlow<String?>(null)
 
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 

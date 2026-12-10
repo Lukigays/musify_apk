@@ -5,13 +5,14 @@ import com.music.bitchord.BuildConfig
 import com.music.bitchord.playback.EqualizerProcessor
 import com.music.bitchord.playback.LoudnessProcessor
 import com.music.bitchord.playback.RoomReverbProcessor
+import com.music.bitchord.playback.SoundStyleProcessor
 import com.music.bitchord.playback.SpatialAudioProcessor
 import com.music.bitchord.playback.TransitionFilterProcessor
 
 /**
  * Composite DSP chain executing BitChord's custom audio processors in their canonical sequence:
  *
- * AudioBlock(Float32) -> SpatialAudioProcessor -> EqualizerProcessor
+ * AudioBlock(Float32) -> SpatialAudioProcessor -> SoundStyleProcessor -> EqualizerProcessor
  *   -> RoomReverbProcessor -> TransitionFilterProcessor -> LoudnessProcessor -> AudioBlock(Float32)
  *
  * Operates purely on in-place Float32 audio blocks without intermediate fixed-point quantization,
@@ -34,6 +35,7 @@ import com.music.bitchord.playback.TransitionFilterProcessor
  */
 class DspChain(
     val spatial: SpatialAudioProcessor = SpatialAudioProcessor(),
+    val soundStyle: SoundStyleProcessor = SoundStyleProcessor(),
     val equalizer: EqualizerProcessor = EqualizerProcessor(),
     val reverb: RoomReverbProcessor = RoomReverbProcessor(),
     val transition: TransitionFilterProcessor = TransitionFilterProcessor(),
@@ -46,6 +48,7 @@ class DspChain(
     override fun configure(sampleRate: Int, channelCount: Int) {
         this.currentSampleRate = sampleRate
         spatial.configure(sampleRate, channelCount)
+        soundStyle.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
         reverb.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
@@ -68,13 +71,14 @@ class DspChain(
                     val frames = block.frameCount
                     val sr = currentSampleRate
                     val spatialOn = spatial.enabled
+                    val styleOn = soundStyle.isEnabled
                     val eqOn = equalizer.isEnabled
                     val reverbOn = reverb.isEnabled
                     val transitionOn = transition.isFiltering
                     Log.d(
                         TAG,
                         "process() #$count frames=$frames sr=$sr " +
-                            "spatial=$spatialOn eq=$eqOn reverb=$reverbOn transition=$transitionOn",
+                            "spatial=$spatialOn style=$styleOn eq=$eqOn reverb=$reverbOn transition=$transitionOn",
                     )
                 } catch (_: Throwable) {
                 }
@@ -82,18 +86,21 @@ class DspChain(
         }
 
         spatial.process(block)
+        soundStyle.process(block)
         equalizer.process(block)
         reverb.process(block)
         transition.process(block)
-        // The equaliser, spatial widener, and reverb leave their overs in place for the
+        // The equaliser, spatial widener, sound style, and reverb leave their overs in place for the
         // stages after them to see; the loudness stage's limiter is what catches whatever survives.
-        loudness.holdLimiter = equalizer.isShaping || spatial.enabled || reverb.isEnabled
+        loudness.holdLimiter =
+            equalizer.isShaping || spatial.enabled || soundStyle.isEnabled || reverb.isEnabled
         loudness.process(block)
     }
 
     @Suppress("DEPRECATION")
     override fun flush() {
         spatial.flush()
+        soundStyle.flush()
         equalizer.flush()
         reverb.flush()
         transition.flush()
@@ -103,6 +110,7 @@ class DspChain(
     override fun reset() {
         processCounter = 0L
         spatial.reset()
+        soundStyle.reset()
         equalizer.reset()
         reverb.reset()
         transition.reset()

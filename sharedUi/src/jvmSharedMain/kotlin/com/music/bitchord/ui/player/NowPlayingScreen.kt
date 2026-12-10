@@ -956,6 +956,8 @@ fun NowPlayingScreen(
     onDismissLyricsOffset: () -> Unit,
     posterStudioOpen: Boolean = false,
     onDismissPosterStudio: () -> Unit = {},
+    soundStyleOpen: Boolean = false,
+    onDismissSoundStyle: () -> Unit = {},
     shareLyricsTrigger: Int = 0,
     onShareLyricsConsumed: () -> Unit = {},
     /** The width of the window the player is in — see [fullBleedArtworkAvailable]. */
@@ -1012,6 +1014,7 @@ fun NowPlayingScreen(
     val queueHaze = remember { HazeState() }
     var showAudioPipeline by remember { mutableStateOf(false) }
     var showCast by remember { mutableStateOf(false) }
+    var showSoundStyle by remember { mutableStateOf(false) }
     var showAudioOutput by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
     var showLyricsProviders by remember { mutableStateOf(false) }
@@ -1303,10 +1306,11 @@ fun NowPlayingScreen(
     val currentMenuOpen by rememberUpdatedState(menuOpen)
     val currentLyricsOffsetOpen by rememberUpdatedState(lyricsOffsetOpen)
     val currentPosterStudioOpen by rememberUpdatedState(posterStudioOpen)
+    val currentSoundStyleOpen by rememberUpdatedState(soundStyleOpen)
     val overlayOpen = remember {
         derivedStateOf {
-            currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
-                showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen || currentPosterStudioOpen
+            currentMenuOpen() || showAudioPipeline || showCast || showSoundStyle || showAudioOutput || showVideoQuality ||
+                showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen || currentPosterStudioOpen || currentSoundStyleOpen
         }
     }
     val lyricsShareEnabled = lyricsShareAvailable
@@ -1451,6 +1455,11 @@ fun NowPlayingScreen(
     PlayerBackHandler(enabled = showAudioPipeline) { showAudioPipeline = false }
 
     PlayerBackHandler(enabled = showCast) { showCast = false }
+
+    PlayerBackHandler(enabled = showSoundStyle || soundStyleOpen) {
+        showSoundStyle = false
+        onDismissSoundStyle()
+    }
 
     PlayerBackHandler(enabled = lyricsOffsetOpen, onBack = onDismissLyricsOffset)
 
@@ -1900,8 +1909,8 @@ fun NowPlayingScreen(
             else -> infoTransition.cancelDrag()
         }
     }
-    val skipSwipeGesture = Modifier.pointerInput(showAudioPipeline, showCast, panelScrolling, controlsLocked, queueOpen) {
-        if (showAudioPipeline || showCast || panelScrolling || queueOpen) return@pointerInput
+    val skipSwipeGesture = Modifier.pointerInput(showAudioPipeline, showCast, showSoundStyle, soundStyleOpen, panelScrolling, controlsLocked, queueOpen) {
+        if (showAudioPipeline || showCast || showSoundStyle || soundStyleOpen || panelScrolling || queueOpen) return@pointerInput
         var total = 0f
         var acceptsDrag = false
         detectHorizontalDragGestures(
@@ -2001,6 +2010,10 @@ fun NowPlayingScreen(
                 onDismiss = { showAudioOutput = false },
                 onOpenPipeline = { showAudioPipeline = true },
                 onOpenCast = { showCast = true },
+                onOpenSoundStyle = {
+                    showAudioOutput = false
+                    showSoundStyle = true
+                },
             )
         }
         if (showLyricsProviders) {
@@ -2023,6 +2036,15 @@ fun NowPlayingScreen(
             PlayerPlatform.host.CastDialog(
                 hazeState = playerHaze,
                 onDismiss = { showCast = false },
+            )
+        }
+        if (showSoundStyle || soundStyleOpen) {
+            PlayerPlatform.host.SoundStyleDialog(
+                hazeState = playerHaze,
+                onDismiss = {
+                    showSoundStyle = false
+                    onDismissSoundStyle()
+                },
             )
         }
         if (showListenTogetherMembers) {
@@ -3062,7 +3084,7 @@ fun NowPlayingScreen(
                 // A subview replaces that hero with the blurred artwork backdrop, so it gets
                 // only a modest floor rather than an opaque status-bar surface.
                 val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
-                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showLyricsProviders ||
+                    showAudioPipeline || showCast || showSoundStyle || soundStyleOpen || showAudioOutput || showVideoQuality || showLyricsProviders ||
                     lyricsShare != null
                 val topGradientAlpha = if (playerSubviewOpen) {
                     maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
@@ -3308,8 +3330,8 @@ fun NowPlayingScreen(
                             // half second lying across a list the finger was already
                             // scrolling.
                             .onGloballyPositioned { dismissBandSpace = it }
-                            .pointerInput(showAudioPipeline, showCast, panelScrolling) {
-                                if (showAudioPipeline || showCast || panelScrolling) return@pointerInput
+                            .pointerInput(showAudioPipeline, showCast, showSoundStyle, soundStyleOpen, panelScrolling) {
+                                if (showAudioPipeline || showCast || showSoundStyle || soundStyleOpen || panelScrolling) return@pointerInput
                                 awaitEachGesture {
                                     // Unconsumed on purpose, as the blanket version was:
                                     // the collapsed sleeve's own clickable — the way back

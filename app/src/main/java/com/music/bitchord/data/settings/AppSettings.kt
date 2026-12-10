@@ -19,6 +19,7 @@ import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.playback.QuickPreviewController
+import com.music.bitchord.playback.SoundStyleEffect
 import com.music.bitchord.playback.VarispeedLayout
 import com.music.bitchord.playback.VarispeedPreset
 import com.music.bitchord.ui.player.AutoMixArtworkPreferences
@@ -464,7 +465,10 @@ object AppSettings {
     /** Warm Float32 room reverb wet mix in `0f..1f` (`0f` = byte-exact bypass). */
     val roomReverb = MutableStateFlow(0f)
 
-    /** Active preset derived from [playbackSpeed], [pitchLinkedSpeed], and [roomReverb]. */
+    /** Active spatial / tonal character applied by [com.music.bitchord.playback.SoundStyleProcessor]. */
+    val soundStyleEffect = MutableStateFlow(SoundStyleEffect.NONE)
+
+    /** Active preset derived from [playbackSpeed], [pitchLinkedSpeed], [roomReverb], and [soundStyleEffect]. */
     val varispeedPreset = MutableStateFlow(VarispeedPreset.OFF)
 
     val themeMode = MutableStateFlow(ThemeMode.DARK)
@@ -1152,6 +1156,9 @@ object AppSettings {
         playbackSpeed.value = VarispeedLayout.clampRawSpeed(prefs.getFloat(KEY_SPEED, 1.0f))
         pitchLinkedSpeed.value = prefs.getBoolean(KEY_PITCH_LINKED_SPEED, false)
         roomReverb.value = VarispeedLayout.clampReverb(prefs.getFloat(KEY_ROOM_REVERB, 0f))
+        soundStyleEffect.value = runCatching {
+            SoundStyleEffect.valueOf(prefs.getString(KEY_SOUND_STYLE_EFFECT, null) ?: SoundStyleEffect.NONE.name)
+        }.getOrDefault(SoundStyleEffect.NONE)
         refreshVarispeedPreset()
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
@@ -1619,18 +1626,26 @@ object AppSettings {
         if (::prefs.isInitialized) prefs.edit().putFloat(KEY_ROOM_REVERB, clamped).apply()
     }
 
+    fun setSoundStyleEffect(value: SoundStyleEffect) {
+        soundStyleEffect.value = value
+        refreshVarispeedPreset()
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_SOUND_STYLE_EFFECT, value.name).apply()
+    }
+
     /** Applies one of the named presets ([VarispeedPreset.CUSTOM] is derived, so ignored). */
     fun applyVarispeedPreset(preset: VarispeedPreset) {
         if (preset == VarispeedPreset.CUSTOM) return
         playbackSpeed.value = preset.speed
         pitchLinkedSpeed.value = preset.pitchLinked
         roomReverb.value = preset.reverb
+        soundStyleEffect.value = preset.effect
         refreshVarispeedPreset()
         if (::prefs.isInitialized) {
             prefs.edit()
                 .putFloat(KEY_SPEED, preset.speed)
                 .putBoolean(KEY_PITCH_LINKED_SPEED, preset.pitchLinked)
                 .putFloat(KEY_ROOM_REVERB, preset.reverb)
+                .putString(KEY_SOUND_STYLE_EFFECT, preset.effect.name)
                 .apply()
         }
     }
@@ -1651,6 +1666,7 @@ object AppSettings {
             speed = playbackSpeed.value,
             pitchLinked = pitchLinkedSpeed.value,
             reverb = roomReverb.value,
+            effect = soundStyleEffect.value,
         )
     }
 
@@ -2631,6 +2647,7 @@ object AppSettings {
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_PITCH_LINKED_SPEED = "pitch_linked_speed"
     private const val KEY_ROOM_REVERB = "room_reverb"
+    private const val KEY_SOUND_STYLE_EFFECT = "sound_style_effect"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"

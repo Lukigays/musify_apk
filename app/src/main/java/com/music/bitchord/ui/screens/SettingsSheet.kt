@@ -193,6 +193,8 @@ import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.QuickPreviewController
 import com.music.bitchord.playback.VarispeedLayout
 import com.music.bitchord.playback.VarispeedPreset
+import com.music.bitchord.ui.components.soundStyleDescription
+import com.music.bitchord.ui.components.soundStyleTitle
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -1075,56 +1077,16 @@ fun SettingsScreen(
                     )
                 }
             }
-            val audioEffectsTitle = stringResource(R.string.audio_effects_menu)
-            val audioEffectsPresets = VarispeedPreset.SELECTABLE
-            val presetLabels = listOf(
-                stringResource(R.string.audio_effect_off),
-                stringResource(R.string.audio_effect_slowed_reverb),
-                stringResource(R.string.audio_effect_nightcore),
-                stringResource(R.string.audio_effect_sped_up_reverb),
-            )
-            row(audioEffectsTitle, "slowed", "reverb", "nightcore", "sped up", "varispeed", "pitch", "speed") {
+            val soundStyleTitle = stringResource(R.string.sound_style)
+            row(soundStyleTitle, "8d", "lo-fi", "lofi", "concert", "hall", "slowed", "reverb", "nightcore", "sped up", "varispeed", "pitch", "speed") {
                 BypassedByBitPerfect(bitPerfectReady) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = ROW_INSET, end = ROW_INSET, top = 12.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = SfIcons.Waves,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(ICON_SIZE),
-                            )
-                            Spacer(Modifier.width(ICON_GAP))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = audioEffectsTitle,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                )
-                                Text(
-                                    text = stringResource(R.string.audio_effects_settings_subtitle),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        SegmentedControl(
-                            options = presetLabels,
-                            selectedIndex = audioEffectsPresets.indexOf(varispeedPreset),
-                            onSelect = { index ->
-                                audioEffectsPresets.getOrNull(index)?.let(AppSettings::applyVarispeedPreset)
-                            },
-                            modifier = Modifier.padding(
-                                start = ROW_INSET + ICON_SIZE + ICON_GAP,
-                                end = ROW_INSET,
-                                bottom = 8.dp,
-                            ),
-                        )
-                    }
+                    SettingsRow(
+                        icon = SfIcons.Waves,
+                        title = soundStyleTitle,
+                        subtitle = stringResource(R.string.audio_effects_settings_subtitle),
+                        value = varispeedPreset.soundStyleTitle(),
+                        onClick = { onOpenChoice(SettingsChoiceKind.SOUND_STYLE) },
+                    )
                 }
             }
             val playbackSpeedTitle = stringResource(R.string.playback_speed)
@@ -3549,6 +3511,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     AUDIO_QUALITY_WIFI(R.string.on_wifi),
     AUDIO_QUALITY_CELLULAR(R.string.on_mobile_data),
     DOWNLOAD_QUALITY(R.string.download_quality),
+    SOUND_STYLE(R.string.sound_style),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     BIT_PERFECT(R.string.bit_perfect_output),
     FONT(R.string.font),
@@ -3628,6 +3591,20 @@ fun SettingsChoicePage(
                     footer = stringResource(R.string.download_quality_dialog_subtitle),
                 ) { quality ->
                     AppSettings.setDownloadQuality(quality)
+                    onChosen()
+                }
+            }
+
+            SettingsChoiceKind.SOUND_STYLE -> {
+                val selected by AppSettings.varispeedPreset.collectAsStateWithLifecycle()
+                ChoiceGroup(
+                    options = VarispeedPreset.SOUND_STYLES,
+                    selected = selected,
+                    label = { it.soundStyleTitle() },
+                    detail = { it.soundStyleDescription() },
+                    footer = stringResource(R.string.audio_effects_settings_subtitle),
+                ) { style ->
+                    AppSettings.applyVarispeedPreset(style)
                     onChosen()
                 }
             }

@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,10 +56,11 @@ private val POPUP_CONTENT_MAX_HEIGHT = 420.dp
 internal fun AudioPopupCard(
     hazeState: HazeState,
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     doneLabel: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    showHeaderRule: Boolean = subtitle == null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -79,7 +80,9 @@ internal fun AudioPopupCard(
     ) {
         Column(
             modifier = Modifier
-                .width(POPUP_WIDTH)
+                .padding(horizontal = 20.dp)
+                .widthIn(max = POPUP_WIDTH)
+                .fillMaxWidth()
                 .clip(POPUP_CARD_SHAPE)
                 .then(
                     // The ⋯ menu's frost — see [PlayerDrawer], whose drawers
@@ -103,7 +106,7 @@ internal fun AudioPopupCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 19.dp),
+                    .padding(horizontal = 16.dp, vertical = if (subtitle != null) 19.dp else 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -115,17 +118,21 @@ internal fun AudioPopupCard(
                     color = Color.White,
                     textAlign = TextAlign.Center,
                 )
-                Text(
-                    text = subtitle,
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                    ),
-                    color = Color.White.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center,
-                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                        ),
+                        color = Color.White.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
+
+            if (showHeaderRule) PipelineRule(Modifier)
 
             Box(
                 modifier = Modifier

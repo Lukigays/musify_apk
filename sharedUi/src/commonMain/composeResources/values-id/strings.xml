@@ -240,4 +240,6 @@
     <string name="mix_drag_hint">Geser waveform di grid beat · Geser titik kurva</string>
     <string name="search_a_song">Telusuri lagu</string>
     <string name="search_a_song_subtitle">Putar lagu sekitar, gumam, siul, atau nyanyi ~10–15 dtk</string>
+    <string name="sound_style">Gaya suara</string>
+    <string name="sound_style_normal">Normal</string>
 </resources>

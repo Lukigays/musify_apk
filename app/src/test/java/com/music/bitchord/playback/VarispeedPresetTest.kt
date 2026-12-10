@@ -15,12 +15,28 @@ class VarispeedPresetTest {
             VarispeedPreset.matching(speed = 1.00f, pitchLinked = false, reverb = 0.00f),
         )
         assertEquals(
+            VarispeedPreset.SPED_UP,
+            VarispeedPreset.matching(speed = 1.15f, pitchLinked = true, reverb = 0.00f),
+        )
+        assertEquals(
             VarispeedPreset.SLOWED_REVERB,
             VarispeedPreset.matching(speed = 0.85f, pitchLinked = true, reverb = 0.35f),
         )
         assertEquals(
             VarispeedPreset.NIGHTCORE,
             VarispeedPreset.matching(speed = 1.22f, pitchLinked = true, reverb = 0.00f),
+        )
+        assertEquals(
+            VarispeedPreset.LO_FI,
+            VarispeedPreset.matching(speed = 0.94f, pitchLinked = true, reverb = 0.14f, effect = SoundStyleEffect.LO_FI),
+        )
+        assertEquals(
+            VarispeedPreset.EIGHT_D,
+            VarispeedPreset.matching(speed = 1.00f, pitchLinked = false, reverb = 0.22f, effect = SoundStyleEffect.EIGHT_D),
+        )
+        assertEquals(
+            VarispeedPreset.CONCERT,
+            VarispeedPreset.matching(speed = 1.00f, pitchLinked = false, reverb = 0.48f, effect = SoundStyleEffect.CONCERT),
         )
         assertEquals(
             VarispeedPreset.SPED_UP_REVERB,
@@ -33,6 +49,26 @@ class VarispeedPresetTest {
         assertEquals(
             VarispeedPreset.CUSTOM,
             VarispeedPreset.matching(speed = 0.90f, pitchLinked = true, reverb = 0.35f),
+        )
+        assertEquals(
+            VarispeedPreset.CUSTOM,
+            VarispeedPreset.matching(speed = 1.00f, pitchLinked = false, reverb = 0.00f, effect = SoundStyleEffect.EIGHT_D),
+        )
+    }
+
+    @Test
+    fun `sound styles list preserves canonical order of all seven modes`() {
+        assertEquals(
+            listOf(
+                VarispeedPreset.OFF,
+                VarispeedPreset.SPED_UP,
+                VarispeedPreset.SLOWED_REVERB,
+                VarispeedPreset.NIGHTCORE,
+                VarispeedPreset.LO_FI,
+                VarispeedPreset.EIGHT_D,
+                VarispeedPreset.CONCERT,
+            ),
+            VarispeedPreset.SOUND_STYLES,
         )
     }
 
@@ -73,10 +109,23 @@ class VarispeedPresetTest {
         AppSettings.setRoomReverb(0.55f)
         assertEquals(VarispeedPreset.CUSTOM, AppSettings.varispeedPreset.value)
 
+        AppSettings.applyVarispeedPreset(VarispeedPreset.EIGHT_D)
+        assertEquals(1.00f, AppSettings.playbackSpeed.value, 0.001f)
+        assertFalse(AppSettings.pitchLinkedSpeed.value)
+        assertEquals(0.22f, AppSettings.roomReverb.value, 0.001f)
+        assertEquals(SoundStyleEffect.EIGHT_D, AppSettings.soundStyleEffect.value)
+        assertEquals(VarispeedPreset.EIGHT_D, AppSettings.varispeedPreset.value)
+
+        AppSettings.applyVarispeedPreset(VarispeedPreset.CONCERT)
+        assertEquals(SoundStyleEffect.CONCERT, AppSettings.soundStyleEffect.value)
+        assertEquals(0.48f, AppSettings.roomReverb.value, 0.001f)
+        assertEquals(VarispeedPreset.CONCERT, AppSettings.varispeedPreset.value)
+
         AppSettings.resetAudioEffects()
         assertEquals(1.00f, AppSettings.playbackSpeed.value, 0.001f)
         assertFalse(AppSettings.pitchLinkedSpeed.value)
         assertEquals(0.00f, AppSettings.roomReverb.value, 0.001f)
+        assertEquals(SoundStyleEffect.NONE, AppSettings.soundStyleEffect.value)
         assertEquals(VarispeedPreset.OFF, AppSettings.varispeedPreset.value)
     }
 }

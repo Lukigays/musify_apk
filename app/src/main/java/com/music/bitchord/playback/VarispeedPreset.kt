@@ -4,6 +4,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
+ * Spatial / tonal character layered by [SoundStyleProcessor] alongside the
+ * speed, pitch-link, and room-reverb settings of a [VarispeedPreset].
+ */
+enum class SoundStyleEffect {
+    NONE,
+    LO_FI,
+    EIGHT_D,
+    CONCERT,
+}
+
+/**
  * Bounds and slider increments for the real-time Varispeed + Room Reverb
  * processor ([RoomReverbProcessor] + Media3 pitch-linked `PlaybackParameters`).
  */
@@ -29,7 +40,8 @@ object VarispeedLayout {
 }
 
 /**
- * Curated starting points for Slowed + Reverb, Nightcore, and Sped Up listening.
+ * Curated listening sound styles (Normal, Sped up, Slowed + reverb, Nightcore,
+ * Lo-fi, 8D, Concert) plus [SPED_UP_REVERB] compatibility and synthetic [CUSTOM].
  *
  * [CUSTOM] is derived automatically when the user adjusts speed, pitch lock, or
  * reverb away from a named preset — never stored separately so resetting the
@@ -39,10 +51,15 @@ enum class VarispeedPreset(
     val speed: Float,
     val pitchLinked: Boolean,
     val reverb: Float,
+    val effect: SoundStyleEffect = SoundStyleEffect.NONE,
 ) {
     OFF(speed = 1.00f, pitchLinked = false, reverb = 0.00f),
+    SPED_UP(speed = 1.15f, pitchLinked = true, reverb = 0.00f),
     SLOWED_REVERB(speed = 0.85f, pitchLinked = true, reverb = 0.35f),
     NIGHTCORE(speed = 1.22f, pitchLinked = true, reverb = 0.00f),
+    LO_FI(speed = 0.94f, pitchLinked = true, reverb = 0.14f, effect = SoundStyleEffect.LO_FI),
+    EIGHT_D(speed = 1.00f, pitchLinked = false, reverb = 0.22f, effect = SoundStyleEffect.EIGHT_D),
+    CONCERT(speed = 1.00f, pitchLinked = false, reverb = 0.48f, effect = SoundStyleEffect.CONCERT),
     SPED_UP_REVERB(speed = 1.20f, pitchLinked = true, reverb = 0.22f),
     CUSTOM(speed = 1.00f, pitchLinked = false, reverb = 0.00f),
     ;
@@ -50,20 +67,30 @@ enum class VarispeedPreset(
     companion object {
         private const val EPS = 0.005f
 
-        /** Named presets presented to the user (excludes synthetic [CUSTOM]). */
-        val SELECTABLE: List<VarispeedPreset> = listOf(
+        /** Canonical Sound Style list displayed in the player & settings pickers. */
+        val SOUND_STYLES: List<VarispeedPreset> = listOf(
             OFF,
+            SPED_UP,
             SLOWED_REVERB,
             NIGHTCORE,
-            SPED_UP_REVERB,
+            LO_FI,
+            EIGHT_D,
+            CONCERT,
         )
+
+        /** Alias kept for existing callers presenting named selectable presets. */
+        val SELECTABLE: List<VarispeedPreset> = SOUND_STYLES
+
+        private val MATCH_CANDIDATES: List<VarispeedPreset> = SOUND_STYLES + SPED_UP_REVERB
 
         fun matching(
             speed: Float,
             pitchLinked: Boolean,
             reverb: Float,
-        ): VarispeedPreset = SELECTABLE.firstOrNull { preset ->
-            abs(preset.speed - speed) < EPS &&
+            effect: SoundStyleEffect = SoundStyleEffect.NONE,
+        ): VarispeedPreset = MATCH_CANDIDATES.firstOrNull { preset ->
+            preset.effect == effect &&
+                abs(preset.speed - speed) < EPS &&
                 preset.pitchLinked == pitchLinked &&
                 abs(preset.reverb - reverb) < EPS
         } ?: CUSTOM

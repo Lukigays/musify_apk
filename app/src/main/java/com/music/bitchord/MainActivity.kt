@@ -736,11 +736,13 @@ private fun BitChordApp(
     var songActions by remember { mutableStateOf<Song?>(null) }
     var showLyricsOffset by remember { mutableStateOf(false) }
     var showPosterStudioInPlayer by remember { mutableStateOf(false) }
+    var showSoundStyleInPlayer by remember { mutableStateOf(false) }
     var shareLyricsTrigger by remember { mutableIntStateOf(0) }
     LaunchedEffect(showNowPlaying) {
         if (!showNowPlaying) {
             showLyricsOffset = false
             showPosterStudioInPlayer = false
+            showSoundStyleInPlayer = false
             shareLyricsTrigger = 0
         }
     }
@@ -3024,6 +3026,8 @@ private fun BitChordApp(
             onDismissLyricsOffset = { showLyricsOffset = false },
             posterStudioOpen = showPosterStudioInPlayer,
             onDismissPosterStudio = { showPosterStudioInPlayer = false },
+            soundStyleOpen = showSoundStyleInPlayer,
+            onDismissSoundStyle = { showSoundStyleInPlayer = false },
             shareLyricsTrigger = shareLyricsTrigger,
             onShareLyricsConsumed = { shareLyricsTrigger = 0 },
             onListenTogether = {
@@ -5012,6 +5016,14 @@ private fun BitChordApp(
                 // looked up as the menu opens — see `needsLinks` above.
                 resolvingLinks = if (fromPlayer && !fromQueue) linksLoading else needsLinks && menuLinksLoading,
                 showSleepTimer = fromPlayer && !fromQueue,
+                onSoundStyle = if (fromPlayer && !fromQueue) {
+                    {
+                        songActions = null
+                        showSoundStyleInPlayer = true
+                    }
+                } else {
+                    null
+                },
                 showAudioEffects = fromPlayer && !fromQueue,
                 // Offered for every playing track with a YouTube upload
                 // behind it, not only for one an upgrade visibly swapped:

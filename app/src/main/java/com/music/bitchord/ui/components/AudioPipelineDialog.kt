@@ -65,6 +65,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.SoundStyleEffect
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.dsd.DsdFilter
 import com.music.bitchord.playback.dsd.DsdFormat
@@ -110,6 +111,7 @@ private fun bitExactVerdict(
     loudnessActive: Boolean,
     eqActive: Boolean,
     spatialActive: Boolean,
+    soundStyleActive: Boolean,
     reverbActive: Boolean,
     speedActive: Boolean,
 ): String = when {
@@ -127,6 +129,7 @@ private fun bitExactVerdict(
     loudnessActive -> "No — loudness normalization"
     eqActive -> "No — equalizer"
     spatialActive -> "No — spatial audio"
+    soundStyleActive -> "No — sound style"
     reverbActive -> "No — room reverb"
     speedActive -> "No — playback speed"
     outputExact -> "Yes${outputExactDetail?.let { " ($it)" }.orEmpty()}"
@@ -160,6 +163,8 @@ fun AudioPipelineDialog(
     val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
     val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val soundStyleEffect by AppSettings.soundStyleEffect.collectAsStateWithLifecycle()
+    val varispeedPreset by AppSettings.varispeedPreset.collectAsStateWithLifecycle()
     val roomReverb by AppSettings.roomReverb.collectAsStateWithLifecycle()
     val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val pitchLinkedSpeed by AppSettings.pitchLinkedSpeed.collectAsStateWithLifecycle()
@@ -384,8 +389,10 @@ fun AudioPipelineDialog(
                 "Flat"
             }
             val stereoExpandText = if (spatialAudio) "250%" else "100%"
+            val soundStyleText = varispeedPreset.soundStyleTitle()
             val reverbText = if (roomReverb > 0.005f) {
-                "${(roomReverb * 100f).toInt()}%"
+                val pct = "${(roomReverb * 100f).toInt()}%"
+                if (soundStyleEffect == SoundStyleEffect.CONCERT) "$pct (Hall)" else pct
             } else {
                 stringResource(R.string.off)
             }
@@ -444,6 +451,7 @@ fun AudioPipelineDialog(
                 PipelineRow(stringResource(R.string.pipeline_loudness_measured), loudnessMeasuredText)
                 PipelineRow(stringResource(R.string.pipeline_eq_preset), eqPresetText)
                 PipelineRow(stringResource(R.string.pipeline_stereo_expand), stereoExpandText)
+                PipelineRow(stringResource(R.string.sound_style), soundStyleText)
                 PipelineRow(stringResource(R.string.room_reverb), reverbText)
                 PipelineRow(stringResource(R.string.playback_speed), varispeedText)
                 PipelineRow(stringResource(R.string.pipeline_buffers), buffersText)
@@ -463,6 +471,7 @@ fun AudioPipelineDialog(
                         loudnessActive = loudnessNormalization && outputStatus.loudnessGainDb != null,
                         eqActive = eqEnabled,
                         spatialActive = spatialAudio,
+                        soundStyleActive = soundStyleEffect != SoundStyleEffect.NONE,
                         reverbActive = roomReverb > 0.005f,
                         speedActive = kotlin.math.abs(playbackSpeed - 1f) >= 0.005f,
                     ),

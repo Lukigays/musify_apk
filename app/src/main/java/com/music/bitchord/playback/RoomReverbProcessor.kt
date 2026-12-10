@@ -30,6 +30,13 @@ class RoomReverbProcessor : FloatAudioProcessor {
             field = value.coerceIn(0f, 1f)
         }
 
+    /**
+     * Enables concert-hall acoustic voicing (32 ms pre-delay, deeper tail,
+     * brighter high-frequency air) while keeping studio room reverb intact when false.
+     */
+    @Volatile
+    var hallMode: Boolean = false
+
     val isEnabled: Boolean
         get() = wetMix > BYPASS_EPSILON || currentWet > BYPASS_EPSILON
 
@@ -45,9 +52,11 @@ class RoomReverbProcessor : FloatAudioProcessor {
     private var hpPrevInR: Float = 0f
     private var hpPrevOutR: Float = 0f
 
-    // 18 ms stereo pre-delay lines.
+    // Stereo pre-delay lines sized to concert-hall length so switching modes never allocates.
     private var preDelayL = FloatArray(0)
     private var preDelayR = FloatArray(0)
+    private var preDelayRoomSamples = 1
+    private var preDelayHallSamples = 1
     private var preDelayIdxL = 0
     private var preDelayIdxR = 0
 
@@ -72,9 +81,10 @@ class RoomReverbProcessor : FloatAudioProcessor {
         glideAlpha = (1.0 - exp(-1.0 / (GLIDE_TIME_SEC * sr))).toFloat().coerceIn(0.0001f, 1f)
         hpAlpha = exp(-2.0 * PI * WET_HPF_HZ / sr).toFloat().coerceIn(0f, 0.9999f)
 
-        val preDelayLen = (sr * PRE_DELAY_SEC).roundToInt().coerceAtLeast(1)
-        preDelayL = FloatArray(preDelayLen)
-        preDelayR = FloatArray(preDelayLen)
+        preDelayRoomSamples = (sr * PRE_DELAY_SEC).roundToInt().coerceAtLeast(1)
+        preDelayHallSamples = (sr * HALL_PRE_DELAY_SEC).roundToInt().coerceAtLeast(preDelayRoomSamples)
+        preDelayL = FloatArray(preDelayHallSamples)
+        preDelayR = FloatArray(preDelayHallSamples)
         preDelayIdxL = 0
         preDelayIdxR = 0
 
@@ -109,7 +119,13 @@ class RoomReverbProcessor : FloatAudioProcessor {
         val ch = block.channelCount
         val gAlpha = glideAlpha
         val hAlpha = hpAlpha
-        val preLen = preDelayL.size
+        val concert = hallMode
+        val preCap = preDelayL.size
+        val preLen = (if (concert) preDelayHallSamples else preDelayRoomSamples).coerceIn(1, preCap)
+        val combFeedback = if (concert) HALL_FEEDBACK else ROOM_FEEDBACK
+        val combDamping = if (concert) HALL_DAMPING else ROOM_DAMPING
+        val wetScale = if (concert) HALL_WET_SCALE else WET_SCALE
+        val dryAttn = if (concert) HALL_DRY_ATTENUATION else DRY_ATTENUATION
 
         if (ch == 1) {
             var wet = currentWet
@@ -126,21 +142,23 @@ class RoomReverbProcessor : FloatAudioProcessor {
                 prevIn = dry
                 prevOut = if (abs(hp) < DENORMAL_FLOOR) 0f else hp
 
-                val delayed = preDelayL[preIdx]
+                var readIdx = preIdx - preLen
+                if (readIdx < 0) readIdx += preCap
+                val delayed = preDelayL[readIdx]
                 preDelayL[preIdx] = prevOut
                 preIdx++
-                if (preIdx >= preLen) preIdx = 0
+                if (preIdx >= preCap) preIdx = 0
 
                 var acc = 0f
                 for (c in combsL.indices) {
-                    acc += combsL[c].process(delayed, ROOM_FEEDBACK, ROOM_DAMPING)
+                    acc += combsL[c].process(delayed, combFeedback, combDamping)
                 }
                 for (a in allpassesL.indices) {
                     acc = allpassesL[a].process(acc)
                 }
 
-                val dryGain = 1f - DRY_ATTENUATION * wet
-                samples[f] = dry * dryGain + acc * WET_SCALE * wet
+                val dryGain = 1f - dryAttn * wet
+                samples[f] = dry * dryGain + acc * wetScale * wet
             }
 
             currentWet = wet
@@ -177,29 +195,33 @@ class RoomReverbProcessor : FloatAudioProcessor {
                 prevInR = sendR
                 prevOutR = if (abs(hpR) < DENORMAL_FLOOR) 0f else hpR
 
-                val delayedL = preDelayL[preIdxL]
+                var readIdxL = preIdxL - preLen
+                if (readIdxL < 0) readIdxL += preCap
+                val delayedL = preDelayL[readIdxL]
                 preDelayL[preIdxL] = prevOutL
                 preIdxL++
-                if (preIdxL >= preLen) preIdxL = 0
+                if (preIdxL >= preCap) preIdxL = 0
 
-                val delayedR = preDelayR[preIdxR]
+                var readIdxR = preIdxR - preLen
+                if (readIdxR < 0) readIdxR += preCap
+                val delayedR = preDelayR[readIdxR]
                 preDelayR[preIdxR] = prevOutR
                 preIdxR++
-                if (preIdxR >= preLen) preIdxR = 0
+                if (preIdxR >= preCap) preIdxR = 0
 
                 var accL = 0f
                 var accR = 0f
                 for (c in combsL.indices) {
-                    accL += combsL[c].process(delayedL, ROOM_FEEDBACK, ROOM_DAMPING)
-                    accR += combsR[c].process(delayedR, ROOM_FEEDBACK, ROOM_DAMPING)
+                    accL += combsL[c].process(delayedL, combFeedback, combDamping)
+                    accR += combsR[c].process(delayedR, combFeedback, combDamping)
                 }
                 for (a in allpassesL.indices) {
                     accL = allpassesL[a].process(accL)
                     accR = allpassesR[a].process(accR)
                 }
 
-                val dryGain = 1f - DRY_ATTENUATION * wet
-                val wGain = WET_SCALE * wet
+                val dryGain = 1f - dryAttn * wet
+                val wGain = wetScale * wet
                 samples[idx] = dryL * dryGain + accL * wGain
                 samples[idx + 1] = dryR * dryGain + accR * wGain
                 idx += ch
@@ -309,6 +331,7 @@ class RoomReverbProcessor : FloatAudioProcessor {
     private companion object {
         const val REFERENCE_SAMPLE_RATE = 44_100.0
         const val PRE_DELAY_SEC = 0.018
+        const val HALL_PRE_DELAY_SEC = 0.032
         const val GLIDE_TIME_SEC = 0.025
         const val WET_HPF_HZ = 130.0
 
@@ -319,11 +342,15 @@ class RoomReverbProcessor : FloatAudioProcessor {
 
         const val ROOM_FEEDBACK = 0.84f
         const val ROOM_DAMPING = 0.44f
+        const val HALL_FEEDBACK = 0.90f
+        const val HALL_DAMPING = 0.28f
         const val ALLPASS_FEEDBACK = 0.50f
 
         // Calibrates 6-comb sum (~-13.5 dB wet/dry RMS at 35% Slowed + Reverb).
         const val WET_SCALE = 0.135f
         const val DRY_ATTENUATION = 0.16f
+        const val HALL_WET_SCALE = 0.155f
+        const val HALL_DRY_ATTENUATION = 0.18f
 
         const val BYPASS_EPSILON = 0.0001f
         const val GLIDE_SNAP_EPS = 0.00002f

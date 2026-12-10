@@ -322,4 +322,6 @@
     <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
     <string name="search_a_song">Search a song</string>
     <string name="search_a_song_subtitle">Play music, hum, whistle, or sing for ~10–15s</string>
+    <string name="sound_style">Sound style</string>
+    <string name="sound_style_normal">Normal</string>
 </resources>

@@ -676,6 +676,8 @@ class PlaybackService : MediaLibraryService() {
      */
     private val spatialAudioProcessorA = SpatialAudioProcessor()
     private val spatialAudioProcessorB = SpatialAudioProcessor()
+    private val soundStyleProcessorA = SoundStyleProcessor()
+    private val soundStyleProcessorB = SoundStyleProcessor()
     private val equalizerProcessorA = EqualizerProcessor()
     private val equalizerProcessorB = EqualizerProcessor()
     private val roomReverbA = RoomReverbProcessor()
@@ -2012,6 +2014,7 @@ class PlaybackService : MediaLibraryService() {
         configuredFloatOutput = shouldEnableFloatOutput()
         val exoPlayer = buildPlayer(
             spatialAudioProcessorA,
+            soundStyleProcessorA,
             equalizerProcessorA,
             roomReverbA,
             transitionFilterA,
@@ -2020,6 +2023,7 @@ class PlaybackService : MediaLibraryService() {
         )
         val sparePlayer = buildPlayer(
             spatialAudioProcessorB,
+            soundStyleProcessorB,
             equalizerProcessorB,
             roomReverbB,
             transitionFilterB,
@@ -2040,6 +2044,7 @@ class PlaybackService : MediaLibraryService() {
         applySettings(exoPlayer)
         applySettings(sparePlayer)
         applyRoomReverb()
+        applySoundStyle()
         observeSettings()
         observeScrobbling()
         observeDiscord()
@@ -4273,13 +4278,14 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun buildPlayer(
         spatial: SpatialAudioProcessor,
+        soundStyle: SoundStyleProcessor,
         equalizer: EqualizerProcessor,
         reverb: RoomReverbProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, reverb, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, soundStyle, equalizer, reverb, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -7672,6 +7678,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun silenceSkippingRenderers(
         spatial: SpatialAudioProcessor,
+        soundStyle: SoundStyleProcessor,
         equalizer: EqualizerProcessor,
         reverb: RoomReverbProcessor,
         transition: TransitionFilterProcessor,
@@ -7756,7 +7763,7 @@ class PlaybackService : MediaLibraryService() {
             // them for the same reason: it belongs to the listener and
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
-            val dspChain = DspChain(spatial, equalizer, reverb, transition, loudness)
+            val dspChain = DspChain(spatial, soundStyle, equalizer, reverb, transition, loudness)
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
@@ -8009,6 +8016,7 @@ class PlaybackService : MediaLibraryService() {
         spareFilter = transitionFilterB
         val newActive = buildPlayer(
             spatialAudioProcessorA,
+            soundStyleProcessorA,
             equalizerProcessorA,
             roomReverbA,
             transitionFilterA,
@@ -8017,6 +8025,7 @@ class PlaybackService : MediaLibraryService() {
         )
         val newSpare = buildPlayer(
             spatialAudioProcessorB,
+            soundStyleProcessorB,
             equalizerProcessorB,
             roomReverbB,
             transitionFilterB,
@@ -8033,6 +8042,7 @@ class PlaybackService : MediaLibraryService() {
         applyEqualizer()
         applySpatialAudioEnabled()
         applyRoomReverb()
+        applySoundStyle()
         if (items.isNotEmpty()) {
             newActive.setMediaItems(items, index.coerceIn(items.indices), position)
             // By hand, because the listener is attached below this: the
@@ -8222,6 +8232,9 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.roomReverb.collect { applyRoomReverb() }
         }
         scope.launch {
+            AppSettings.soundStyleEffect.collect { applySoundStyle() }
+        }
+        scope.launch {
             lyricsSettingChanges(
                 AppSettings.syncedLyrics,
                 AppSettings.lyricsSources,
@@ -8314,6 +8327,15 @@ class PlaybackService : MediaLibraryService() {
         val mix = AppSettings.roomReverb.value
         roomReverbA.wetMix = mix
         roomReverbB.wetMix = mix
+    }
+
+    private fun applySoundStyle() {
+        val effect = AppSettings.soundStyleEffect.value
+        soundStyleProcessorA.effect = effect
+        soundStyleProcessorB.effect = effect
+        val isConcert = effect == SoundStyleEffect.CONCERT
+        roomReverbA.hallMode = isConcert
+        roomReverbB.hallMode = isConcert
     }
 
     /**

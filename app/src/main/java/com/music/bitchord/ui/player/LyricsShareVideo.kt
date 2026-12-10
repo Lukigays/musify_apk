@@ -109,8 +109,10 @@ internal enum class ShareAudioEffect(
         fun fromVarispeedPreset(preset: VarispeedPreset): ShareAudioEffect = when (preset) {
             VarispeedPreset.SLOWED_REVERB -> SLOWED_REVERB
             VarispeedPreset.NIGHTCORE -> NIGHTCORE
-            VarispeedPreset.SPED_UP_REVERB -> SPED_UP
-            VarispeedPreset.OFF, VarispeedPreset.CUSTOM -> ORIGINAL
+            VarispeedPreset.SPED_UP, VarispeedPreset.SPED_UP_REVERB -> SPED_UP
+            VarispeedPreset.LO_FI -> SLOWED
+            VarispeedPreset.CONCERT -> REVERB
+            VarispeedPreset.OFF, VarispeedPreset.EIGHT_D, VarispeedPreset.CUSTOM -> ORIGINAL
         }
     }
 }

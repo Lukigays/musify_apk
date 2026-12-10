@@ -28,6 +28,7 @@ import com.music.bitchord.playback.MusicOnlyPlayback
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.AutoMixVisualFeed
+import com.music.bitchord.playback.VarispeedPreset
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.cast.CastController
@@ -38,6 +39,7 @@ import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackd
 import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.menuBackdropFrost
+import com.music.bitchord.ui.components.soundStyleTitleRes
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -250,6 +252,26 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     @Composable
     override fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) =
         com.music.bitchord.ui.components.CastDialog(hazeState = hazeState, onDismiss = onDismiss)
+
+    override val soundStyleAvailable: Boolean get() = true
+
+    override val soundStyleName: StateFlow<String?> by lazy {
+        AppSettings.varispeedPreset
+            .map { preset ->
+                if (preset == VarispeedPreset.OFF) null else app.getString(preset.soundStyleTitleRes())
+            }
+            .stateIn(
+                scope,
+                SharingStarted.Eagerly,
+                AppSettings.varispeedPreset.value.takeIf { it != VarispeedPreset.OFF }?.let {
+                    app.getString(it.soundStyleTitleRes())
+                },
+            )
+    }
+
+    @Composable
+    override fun SoundStyleDialog(hazeState: HazeState, onDismiss: () -> Unit) =
+        com.music.bitchord.ui.components.SoundStyleDialog(hazeState = hazeState, onDismiss = onDismiss)
 
     @Composable
     override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit) =
