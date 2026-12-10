@@ -33,7 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.VarispeedPreset
-import com.music.bitchord.playback.audio.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.ui.icons.SfIcons
 import dev.chrisbanes.haze.HazeState
 
