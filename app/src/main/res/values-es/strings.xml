@@ -1582,4 +1582,9 @@
     <string name="download_ask_every_time_subtitle">Elegir formato y estilo de sonido en cada descarga</string>
     <string name="download_format_footer">Las pistas se convierten sin conexión a MP3, M4A, FLAC o WAV. MP3, M4A y FLAC incluyen etiquetas y carátula.</string>
     <string name="download_sound_style_footer">Aplica velocidad, reverberación, 8D espacial, Lo-fi o Concert directamente al archivo descargado.</string>
+    <string name="download_save_to">Guardar en</string>
+    <string name="download_save_to_phone">Teléfono (Music/Musify)</string>
+    <string name="download_save_in_app_only">Solo en Musify</string>
+    <string name="download_save_to_phone_desc">Se guarda en la carpeta Music/Musify del teléfono para reproducirse en cualquier app o gestor de archivos.</string>
+    <string name="download_save_in_app_only_desc">Guarda las descargas solo dentro de Musify para no llenar tu carpeta de Música.</string>
 </resources>

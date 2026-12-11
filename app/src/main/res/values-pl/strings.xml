@@ -1620,4 +1620,9 @@
     <string name="download_ask_every_time_subtitle">Wybieraj format i styl dźwięku przy każdym pobraniu</string>
     <string name="download_format_footer">Pobrane utwory są konwertowane offline do MP3, M4A, FLAC lub WAV. MP3, M4A i FLAC zawierają tagi i okładkę.</string>
     <string name="download_sound_style_footer">Zapisuje tempo, pogłos, efekt 8D, Lo-fi lub Concert bezpośrednio w pobranych plikach.</string>
+    <string name="download_save_to">Zapisz w</string>
+    <string name="download_save_to_phone">Telefon (Music/Musify)</string>
+    <string name="download_save_in_app_only">Tylko w aplikacji Musify</string>
+    <string name="download_save_to_phone_desc">Zapisuje w folderze Music/Musify w telefonie, aby można było odtwarzać pliki w dowolnej aplikacji.</string>
+    <string name="download_save_in_app_only_desc">Przechowuje pobrane utwory wyłącznie w Musify, nie zaśmiecając folderu Muzyka.</string>
 </resources>

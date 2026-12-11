@@ -1557,4 +1557,9 @@
     <string name="download_ask_every_time_subtitle">เลือกรูปแบบและสไตล์เสียงทุกครั้งที่ดาวน์โหลด</string>
     <string name="download_format_footer">แปลงเพลงแบบออฟไลน์เป็น MP3, M4A, FLAC หรือ WAV โดย MP3, M4A และ FLAC มีแท็กและปกอัลบั้ม</string>
     <string name="download_sound_style_footer">เรนเดอร์ความเร็ว เสียงก้อง 8D Lo-fi หรือ Concert ลงในไฟล์ที่ดาวน์โหลดโดยตรง</string>
+    <string name="download_save_to">บันทึกไปที่</string>
+    <string name="download_save_to_phone">โทรศัพท์ (Music/Musify)</string>
+    <string name="download_save_in_app_only">ในแอป Musify เท่านั้น</string>
+    <string name="download_save_to_phone_desc">บันทึกลงโฟลเดอร์ Music/Musify ในเครื่อง เพื่อให้แอปเพลงหรือตัวจัดการไฟล์อื่นเปิดเล่นได้</string>
+    <string name="download_save_in_app_only_desc">เก็บไฟล์ดาวน์โหลดไว้ในแอป Musify เท่านั้น ไม่รกโฟลเดอร์เพลงของเครื่อง</string>
 </resources>

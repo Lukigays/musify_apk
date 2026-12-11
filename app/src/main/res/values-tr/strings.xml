@@ -1581,4 +1581,9 @@
     <string name="download_ask_every_time_subtitle">Her indirmede biçim ve ses stilini seç</string>
     <string name="download_format_footer">İndirilen parçalar çevrimdışı olarak MP3, M4A, FLAC veya WAV biçimine dönüştürülür. MP3, M4A ve FLAC etiket ve kapak içerir.</string>
     <string name="download_sound_style_footer">Hız, yankı, 8D uzamsal, Lo-fi veya Concert efektlerini doğrudan indirilen dosyaya işler.</string>
+    <string name="download_save_to">Kaydetme konumu</string>
+    <string name="download_save_to_phone">Telefon (Music/Musify)</string>
+    <string name="download_save_in_app_only">Yalnızca Musify içinde</string>
+    <string name="download_save_to_phone_desc">Telefonun Music/Musify klasörüne kaydeder; diğer müzik uygulamaları ve dosya yöneticileriyle çalınabilir.</string>
+    <string name="download_save_in_app_only_desc">İndirmeleri yalnızca Musify içinde saklar, telefonun Müzik klasörünü kalabalıklaştırmaz.</string>
 </resources>

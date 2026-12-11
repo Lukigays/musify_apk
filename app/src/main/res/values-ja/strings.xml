@@ -1557,4 +1557,9 @@
     <string name="download_ask_every_time_subtitle">ダウンロードごとに出力形式とサウンドスタイルを選択</string>
     <string name="download_format_footer">ダウンロードした曲はオフラインで MP3・M4A・FLAC・WAV に変換されます。MP3・M4A・FLAC にはタグとアートワークが付きます。</string>
     <string name="download_sound_style_footer">速度・リバーブ・8D・Lo-fi・Concert をダウンロードファイルに直接レンダリングします。</string>
+    <string name="download_save_to">保存先</string>
+    <string name="download_save_to_phone">本体 (Music/Musify)</string>
+    <string name="download_save_in_app_only">Musify アプリ内のみ</string>
+    <string name="download_save_to_phone_desc">端末の Music/Musify フォルダに保存し、他の音楽アプリやファイル管理アプリからも再生できます。</string>
+    <string name="download_save_in_app_only_desc">Musify アプリ内のみに保存し、端末の Music フォルダを増やしません。</string>
 </resources>

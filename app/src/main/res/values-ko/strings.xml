@@ -1594,4 +1594,9 @@
     <string name="download_ask_every_time_subtitle">다운로드할 때마다 형식과 사운드 스타일 선택</string>
     <string name="download_format_footer">다운로드한 트랙은 오프라인으로 MP3, M4A, FLAC 또는 WAV로 변환됩니다. MP3, M4A, FLAC에는 태그와 앨범 아트가 포함됩니다.</string>
     <string name="download_sound_style_footer">속도, 리버브, 8D 공간 음향, Lo-fi 또는 Concert 효과를 다운로드 파일에 직접 렌더링합니다.</string>
+    <string name="download_save_to">저장 위치</string>
+    <string name="download_save_to_phone">휴대전화 (Music/Musify)</string>
+    <string name="download_save_in_app_only">Musify 앱 전용</string>
+    <string name="download_save_to_phone_desc">휴대전화의 Music/Musify 폴더에 저장해 다른 음악 앱이나 파일 관리자에서도 재생할 수 있습니다.</string>
+    <string name="download_save_in_app_only_desc">다운로드를 Musify 앱 내부에만 보관해 기기 음악 폴더가 복잡해지지 않습니다.</string>
 </resources>

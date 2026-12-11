@@ -1581,4 +1581,9 @@
     <string name="download_ask_every_time_subtitle">हर डाउनलोड पर फ़ॉर्मैट और साउंड स्टाइल चुनें</string>
     <string name="download_format_footer">डाउनलोड किए गए ट्रैक ऑफ़लाइन MP3, M4A, FLAC या WAV में बदलते हैं। MP3, M4A और FLAC में टैग व कवर शामिल हैं।</string>
     <string name="download_sound_style_footer">स्पीड, रीवरब, 8D स्पैटियल, Lo-fi या Concert सीधे डाउनलोड की गई फ़ाइल में लागू होता है।</string>
+    <string name="download_save_to">यहाँ सहेजें</string>
+    <string name="download_save_to_phone">फ़ोन (Music/Musify)</string>
+    <string name="download_save_in_app_only">केवल Musify ऐप में</string>
+    <string name="download_save_to_phone_desc">फ़ोन के Music/Musify फ़ोल्डर में सहेजता है ताकि कोई भी म्यूज़िक ऐप या फ़ाइल मैनेजर इसे चला सके।</string>
+    <string name="download_save_in_app_only_desc">डाउनलोड को केवल Musify के भीतर रखता है ताकि फ़ोन का Music फ़ोल्डर न भरे।</string>
 </resources>

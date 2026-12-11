@@ -1557,4 +1557,9 @@
     <string name="download_ask_every_time_subtitle">Pilih format dan gaya suara setiap kali mengunduh</string>
     <string name="download_format_footer">Lagu unduhan dikonversi offline ke MP3, M4A, FLAC, atau WAV. MP3, M4A, dan FLAC menyertakan tag dan sampul.</string>
     <string name="download_sound_style_footer">Merender kecepatan, gema, 8D spasial, Lo-fi, atau Concert langsung ke dalam file unduhan.</string>
+    <string name="download_save_to">Simpan ke</string>
+    <string name="download_save_to_phone">HP (Music/Musify)</string>
+    <string name="download_save_in_app_only">Aplikasi Musify saja</string>
+    <string name="download_save_to_phone_desc">Disimpan ke folder Music/Musify di HP agar bisa diputar dari aplikasi lain atau pengelola file.</string>
+    <string name="download_save_in_app_only_desc">Hanya disimpan di dalam aplikasi Musify agar tidak memenuhi folder Musik HP.</string>
 </resources>

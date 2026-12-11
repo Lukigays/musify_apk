@@ -1615,4 +1615,9 @@
     <string name="download_ask_every_time_subtitle">Выбирать формат и стиль звука при каждом скачивании</string>
     <string name="download_format_footer">Скачанные треки конвертируются офлайн в MP3, M4A, FLAC или WAV. MP3, M4A и FLAC содержат теги и обложку.</string>
     <string name="download_sound_style_footer">Встраивает скорость, реверберацию, 8D, Lo-fi или Concert прямо в скачанные файлы.</string>
+    <string name="download_save_to">Сохранить в</string>
+    <string name="download_save_to_phone">Телефон (Music/Musify)</string>
+    <string name="download_save_in_app_only">Только в Musify</string>
+    <string name="download_save_to_phone_desc">Сохраняет в папку Music/Musify на телефоне — треки будут доступны любому плееру и диспетчеру файлов.</string>
+    <string name="download_save_in_app_only_desc">Хранит загрузки только внутри Musify, не засоряя общую папку с музыкой.</string>
 </resources>

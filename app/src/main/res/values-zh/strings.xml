@@ -1557,4 +1557,9 @@
     <string name="download_ask_every_time_subtitle">每次下载时选择输出格式与音效风格</string>
     <string name="download_format_footer">已下载曲目可离线转换为 MP3、M4A、FLAC 或 WAV。MP3、M4A 与 FLAC 包含标签和封面。</string>
     <string name="download_sound_style_footer">将变速、混响、8D 环绕、Lo-fi 或 Concert 效果直接渲染进下载文件中。</string>
+    <string name="download_save_to">保存到</string>
+    <string name="download_save_to_phone">手机 (Music/Musify)</string>
+    <string name="download_save_in_app_only">仅在 Musify 应用内</string>
+    <string name="download_save_to_phone_desc">保存到手机的 Music/Musify 文件夹，其他音乐应用和文件管理器也可播放。</string>
+    <string name="download_save_in_app_only_desc">仅保存在 Musify 应用内，不会占用或杂乱手机音乐库。</string>
 </resources>

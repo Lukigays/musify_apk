@@ -1582,4 +1582,9 @@
     <string name="download_ask_every_time_subtitle">Choisir le format et le style à chaque téléchargement</string>
     <string name="download_format_footer">Les pistes sont converties hors ligne en MP3, M4A, FLAC ou WAV. MP3, M4A et FLAC incluent métadonnées et pochette.</string>
     <string name="download_sound_style_footer">Applique vitesse, réverbération, spatialisation 8D, Lo-fi ou Concert directement dans le fichier.</string>
+    <string name="download_save_to">Enregistrer dans</string>
+    <string name="download_save_to_phone">Téléphone (Music/Musify)</string>
+    <string name="download_save_in_app_only">Dans Musify uniquement</string>
+    <string name="download_save_to_phone_desc">Enregistre dans le dossier Music/Musify du téléphone pour les lire depuis n’importe quelle application.</string>
+    <string name="download_save_in_app_only_desc">Garde les téléchargements uniquement dans Musify sans encombrer votre dossier Musique.</string>
 </resources>

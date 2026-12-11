@@ -1585,4 +1585,9 @@
     <string name="download_ask_every_time_subtitle">בחר פורמט וסגנון צליל בכל הורדה</string>
     <string name="download_format_footer">רצועות מומרות אופליין ל-MP3, M4A, FLAC או WAV. קבצי MP3, M4A ו-FLAC כוללים תגיות ועטיפה.</string>
     <string name="download_sound_style_footer">מעבד מהירות, הדהוד, 8D מרחבי, Lo-fi או Concert ישירות לקובץ המורד.</string>
+    <string name="download_save_to">שמור אל</string>
+    <string name="download_save_to_phone">טלפון (Music/Musify)</string>
+    <string name="download_save_in_app_only">באפליקציית Musify בלבד</string>
+    <string name="download_save_to_phone_desc">שומר בתיקיית Music/Musify בטלפון כדי שכל נגן מוזיקה או מנהל קבצים יוכל להפעיל.</string>
+    <string name="download_save_in_app_only_desc">שומר הורדות בתוך Musify בלבד בלי למלא את ספריית המוזיקה של המכשיר.</string>
 </resources>

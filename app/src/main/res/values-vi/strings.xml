@@ -1557,4 +1557,9 @@
     <string name="download_ask_every_time_subtitle">Chọn định dạng và phong cách mỗi lần tải</string>
     <string name="download_format_footer">Bài hát tải về được chuyển đổi ngoại tuyến sang MP3, M4A, FLAC hoặc WAV. MP3, M4A và FLAC giữ thẻ và ảnh bìa.</string>
     <string name="download_sound_style_footer">Áp dụng tốc độ, vang, không gian 8D, Lo-fi hoặc Concert trực tiếp vào tệp tải về.</string>
+    <string name="download_save_to">Lưu vào</string>
+    <string name="download_save_to_phone">Điện thoại (Music/Musify)</string>
+    <string name="download_save_in_app_only">Chỉ trong ứng dụng Musify</string>
+    <string name="download_save_to_phone_desc">Lưu vào thư mục Music/Musify trên điện thoại để mọi ứng dụng nhạc hoặc trình quản lý tệp đều phát được.</string>
+    <string name="download_save_in_app_only_desc">Chỉ lưu nhạc tải về bên trong Musify để không làm rối thư mục Nhạc của máy.</string>
 </resources>

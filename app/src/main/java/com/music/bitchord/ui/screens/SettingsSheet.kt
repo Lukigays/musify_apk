@@ -730,13 +730,16 @@ fun SettingsScreen(
                     badge = stringResource(R.string.blocking).takeIf { wifiOnlyDownloads && metered == true },
                 )
             }
-            val exportDownloadsTitle = stringResource(R.string.export_compatible_downloads)
-            row(exportDownloadsTitle, "music folder") {
+            val exportDownloadsTitle = stringResource(R.string.download_save_to_phone)
+            row(exportDownloadsTitle, "music folder", "phone", "storage", "musify", "private", "export") {
                 SettingsSubRow(
                     title = exportDownloadsTitle,
                     checked = exportDownloads,
                     onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/Musify".takeIf { exportDownloads },
+                    subtitle = stringResource(
+                        if (exportDownloads) R.string.download_save_to_phone_desc
+                        else R.string.download_save_in_app_only_desc,
+                    ),
                 )
             }
             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)

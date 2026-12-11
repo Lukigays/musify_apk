@@ -2952,7 +2952,6 @@ private fun BitChordApp(
         BackHandler(enabled = editingPartyServer) { editingPartyServer = false }
         BackHandler(enabled = editingSignatureApi) { editingSignatureApi = false }
         BackHandler(enabled = showSongSearch) { showSongSearch = false }
-        BackHandler(enabled = downloadCoordinator.hasPendingDialog) { downloadCoordinator.dismissDialog() }
 
         // On a tablet the page and the player stand side by side rather than
         // one over the other: everything a phone stacks in a single column —
@@ -6420,9 +6419,9 @@ private fun rememberDownloadCoordinator(
                     options.soundStyle,
                 ) != DownloadFormat.ORIGINAL
                 val blocked = songs.isNotEmpty() && !AppSettings.downloadsAllowedNow &&
-                    songs.none { Downloads.servableFromCache(it.videoId, converting) }
+                    songs.none { Downloads.servableFromCache(it.videoId, converting, options.saveToDevice) }
                 if (songs.isNotEmpty() && !blocked) {
-                    val needsStorage = AppSettings.exportDownloads.value && DownloadStore.needsLegacyPermission() &&
+                    val needsStorage = options.saveToDevice && DownloadStore.needsLegacyPermission() &&
                         ContextCompat.checkSelfPermission(
                             context,
                             Manifest.permission.WRITE_EXTERNAL_STORAGE,
@@ -6446,7 +6445,7 @@ private fun rememberDownloadCoordinator(
                         songs.forEach { Downloads.enqueue(context, it, from?.title, options) }
                         if (from != null) Downloads.markRequested(from.id, songs.map { it.videoId })
                     }
-                    if (!songs.all { Downloads.servableFromCache(it.videoId, converting) }) {
+                    if (!songs.all { Downloads.servableFromCache(it.videoId, converting, options.saveToDevice) }) {
                         SourceRegistry.addonsLeftOutOfDownloads()
                             .firstOrNull { (config, why) -> explainedDownloadExclusions.add("${config.id}:$why") }
                             ?.let { (config, why) -> currentOnAddonLeftOut(config.displayName, why) }
@@ -6523,9 +6522,9 @@ private fun DownloadOptionsOverlay(
     hazeState: HazeState,
 ) {
     coordinator.pendingDialog.value?.let { req ->
-        BackHandler { coordinator.dismissDialog() }
         val currentFormat by AppSettings.downloadFormat.collectAsStateWithLifecycle()
         val currentStyle by AppSettings.downloadSoundStyle.collectAsStateWithLifecycle()
+        val saveToPhone by AppSettings.exportDownloads.collectAsStateWithLifecycle()
         val askAgain by AppSettings.askDownloadOptions.collectAsStateWithLifecycle()
         val title = req.from?.title ?: req.songs.firstOrNull()?.let { s ->
             if (s.artist.isNotBlank()) "${s.artist} – ${s.title}" else s.title
@@ -6536,18 +6535,20 @@ private fun DownloadOptionsOverlay(
             hazeState = hazeState,
             initialFormat = currentFormat,
             initialStyle = currentStyle,
+            initialSaveToDevice = saveToPhone,
             initialAskEveryTime = askAgain,
             onDismiss = coordinator.dismissDialog,
-            onConfirm = { chosenFormat, chosenStyle, askNext ->
+            onConfirm = { chosenFormat, chosenStyle, chosenSaveToDevice, askNext ->
                 AppSettings.setDownloadFormat(chosenFormat)
                 AppSettings.setDownloadSoundStyle(chosenStyle)
+                AppSettings.setExportDownloads(chosenSaveToDevice)
                 AppSettings.setAskDownloadOptions(askNext)
                 coordinator.dismissDialog()
                 coordinator.executeDownload(
                     req.requested,
                     req.songs,
                     req.from,
-                    DownloadOptions(chosenFormat, chosenStyle),
+                    DownloadOptions(chosenFormat, chosenStyle, chosenSaveToDevice),
                 )
             },
         )

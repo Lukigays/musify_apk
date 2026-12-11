@@ -81,4 +81,20 @@ class DownloadOptionsFormatTest {
             convertedDownloadBadge(DownloadFormat.WAV, VarispeedPreset.NIGHTCORE),
         )
     }
+
+    @Test
+    fun `download options preserve explicit save destination independently of format and style`() {
+        val toPhone = DownloadOptions(
+            format = DownloadFormat.MP3,
+            soundStyle = VarispeedPreset.SLOWED_REVERB,
+            saveToDevice = true,
+        )
+        val inAppOnly = DownloadOptions(
+            format = DownloadFormat.ORIGINAL,
+            soundStyle = VarispeedPreset.OFF,
+            saveToDevice = false,
+        )
+        assertEquals(true, toPhone.saveToDevice)
+        assertEquals(false, inAppOnly.saveToDevice)
+    }
 }

@@ -619,7 +619,7 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
                 tint = palette.accent,
                 accent = palette.accent,
             ) { scope.launch { Downloads.delete(context, song.videoId) } }
-            if (!isOffline) {
+            if (!isOffline || file != null) {
                 ActionRow(
                     icon = SfIcons.Download,
                     label = stringResource(R.string.download_format_style_action),
