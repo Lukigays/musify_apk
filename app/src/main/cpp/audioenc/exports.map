@@ -1,0 +1,5 @@
+{
+    global:
+        Java_com_music_bitchord_download_NativeAudioEncoder_*;
+    local: *;
+};

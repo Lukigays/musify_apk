@@ -1541,4 +1541,20 @@
     <string name="sound_style_concert">คอนเสิร์ต</string>
     <string name="sound_style_concert_desc">เสียงเหมือนอยู่ในฮอลล์ใหญ่</string>
     <string name="sound_style_custom">กำหนดเอง</string>
+    <string name="converting">กำลังแปลงเสียง…</string>
+    <string name="download_format_style_action">ดาวน์โหลดรูปแบบ / สไตล์เสียง…</string>
+    <string name="download_options_title">ดาวน์โหลดเสียง</string>
+    <string name="download_format">รูปแบบไฟล์</string>
+    <string name="download_sound_style">สไตล์เสียงที่ดาวน์โหลด</string>
+    <string name="download_format_original">ต้นฉบับ</string>
+    <string name="download_format_original_detail">เก็บสตรีมต้นฉบับตามเดิม</string>
+    <string name="download_format_mp3_detail">320 kbps · รองรับทุกอุปกรณ์</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · ขนาดเล็ก คุณภาพสูง</string>
+    <string name="download_format_flac_detail">FLAC ไม่สูญเสีย · ไฟล์ขนาดใหญ่ขึ้น</string>
+    <string name="download_format_wav_detail">PCM WAV 16 บิต ไม่บีบอัด</string>
+    <string name="download_original_with_style_note">บันทึกเป็น M4A (256 kbps AAC) พร้อมสไตล์เสียงที่เลือก</string>
+    <string name="download_ask_every_time">ถามก่อนดาวน์โหลด</string>
+    <string name="download_ask_every_time_subtitle">เลือกรูปแบบและสไตล์เสียงทุกครั้งที่ดาวน์โหลด</string>
+    <string name="download_format_footer">แปลงเพลงแบบออฟไลน์เป็น MP3, M4A, FLAC หรือ WAV โดย MP3, M4A และ FLAC มีแท็กและปกอัลบั้ม</string>
+    <string name="download_sound_style_footer">เรนเดอร์ความเร็ว เสียงก้อง 8D Lo-fi หรือ Concert ลงในไฟล์ที่ดาวน์โหลดโดยตรง</string>
 </resources>

@@ -1565,4 +1565,20 @@
     <string name="sound_style_concert">Konser</string>
     <string name="sound_style_concert_desc">Büyük bir salon gibi duyulur</string>
     <string name="sound_style_custom">Özel</string>
+    <string name="converting">Ses dönüştürülüyor…</string>
+    <string name="download_format_style_action">Biçim / ses stili indir…</string>
+    <string name="download_options_title">Ses indir</string>
+    <string name="download_format">Çıkış biçimi</string>
+    <string name="download_sound_style">İndirme ses stili</string>
+    <string name="download_format_original">Orijinal</string>
+    <string name="download_format_original_detail">Kaynak akışı olduğu gibi koru</string>
+    <string name="download_format_mp3_detail">320 kbps · Evrensel uyumluluk</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · Az yer, yüksek kalite</string>
+    <string name="download_format_flac_detail">Kayıpsız FLAC · Daha büyük dosya</string>
+    <string name="download_format_wav_detail">Sıkıştırılmamış 16-bit PCM WAV</string>
+    <string name="download_original_with_style_note">Ses stili uygulanarak M4A (256 kbps AAC) olarak kaydedilir</string>
+    <string name="download_ask_every_time">İndirmeden önce sor</string>
+    <string name="download_ask_every_time_subtitle">Her indirmede biçim ve ses stilini seç</string>
+    <string name="download_format_footer">İndirilen parçalar çevrimdışı olarak MP3, M4A, FLAC veya WAV biçimine dönüştürülür. MP3, M4A ve FLAC etiket ve kapak içerir.</string>
+    <string name="download_sound_style_footer">Hız, yankı, 8D uzamsal, Lo-fi veya Concert efektlerini doğrudan indirilen dosyaya işler.</string>
 </resources>

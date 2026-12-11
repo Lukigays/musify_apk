@@ -1541,4 +1541,20 @@
     <string name="melody_cache_clear_title">Hapus memori melodi</string>
     <string name="melody_cache_count">%1$d melodi tersimpan offline</string>
     <string name="melody_cache_cleared">Memori melodi dihapus</string>
+    <string name="converting">Mengonversi audio…</string>
+    <string name="download_format_style_action">Unduh format / gaya suara…</string>
+    <string name="download_options_title">Unduh audio</string>
+    <string name="download_format">Format keluaran</string>
+    <string name="download_sound_style">Gaya suara unduhan</string>
+    <string name="download_format_original">Asli</string>
+    <string name="download_format_original_detail">Simpan aliran sumber apa adanya</string>
+    <string name="download_format_mp3_detail">320 kbps · Kompatibel di semua perangkat</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · Ringkas berkualitas tinggi</string>
+    <string name="download_format_flac_detail">FLAC Lossless · Ukuran file lebih besar</string>
+    <string name="download_format_wav_detail">PCM WAV 16-bit tanpa kompresi</string>
+    <string name="download_original_with_style_note">Disimpan sebagai M4A (256 kbps AAC) dengan gaya suara</string>
+    <string name="download_ask_every_time">Tanya sebelum mengunduh</string>
+    <string name="download_ask_every_time_subtitle">Pilih format dan gaya suara setiap kali mengunduh</string>
+    <string name="download_format_footer">Lagu unduhan dikonversi offline ke MP3, M4A, FLAC, atau WAV. MP3, M4A, dan FLAC menyertakan tag dan sampul.</string>
+    <string name="download_sound_style_footer">Merender kecepatan, gema, 8D spasial, Lo-fi, atau Concert langsung ke dalam file unduhan.</string>
 </resources>

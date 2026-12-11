@@ -13,7 +13,7 @@ sealed interface DownloadProgress {
     data object Queued : DownloadProgress
 
     /** [fraction] is 0f until the length is known, which is one request in. */
-    data class Running(val fraction: Float) : DownloadProgress
+    data class Running(val fraction: Float, val converting: Boolean = false) : DownloadProgress
 
     data object Done : DownloadProgress
 
@@ -162,8 +162,8 @@ object DownloadSession {
         }
     }
 
-    fun running(videoId: String, fraction: Float) =
-        set(videoId, DownloadProgress.Running(fraction))
+    fun running(videoId: String, fraction: Float, converting: Boolean = false) =
+        set(videoId, DownloadProgress.Running(fraction, converting))
 
     fun done(videoId: String) = set(videoId, DownloadProgress.Done)
 

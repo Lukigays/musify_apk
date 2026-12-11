@@ -1569,4 +1569,20 @@
     <string name="sound_style_concert">קונצרט</string>
     <string name="sound_style_concert_desc">נשמע כמו אולם גדול</string>
     <string name="sound_style_custom">מותאם אישית</string>
+    <string name="converting">ממיר שמע…</string>
+    <string name="download_format_style_action">הורד פורמט / סגנון…</string>
+    <string name="download_options_title">הורדת שמע</string>
+    <string name="download_format">פורמט פלט</string>
+    <string name="download_sound_style">סגנון צליל להורדה</string>
+    <string name="download_format_original">מקורי</string>
+    <string name="download_format_original_detail">שמור את זרם המקור כפי שהוא</string>
+    <string name="download_format_mp3_detail">320 kbps · תאימות אוניברסלית</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · איכות גבוהה וחסכוני</string>
+    <string name="download_format_flac_detail">FLAC ללא אובדן · קובץ גדול יותר</string>
+    <string name="download_format_wav_detail">PCM WAV 16-bit לא דחוס</string>
+    <string name="download_original_with_style_note">נשמר כ-M4A (256 kbps AAC) עם סגנון הצליל</string>
+    <string name="download_ask_every_time">שאל לפני הורדה</string>
+    <string name="download_ask_every_time_subtitle">בחר פורמט וסגנון צליל בכל הורדה</string>
+    <string name="download_format_footer">רצועות מומרות אופליין ל-MP3, M4A, FLAC או WAV. קבצי MP3, M4A ו-FLAC כוללים תגיות ועטיפה.</string>
+    <string name="download_sound_style_footer">מעבד מהירות, הדהוד, 8D מרחבי, Lo-fi או Concert ישירות לקובץ המורד.</string>
 </resources>

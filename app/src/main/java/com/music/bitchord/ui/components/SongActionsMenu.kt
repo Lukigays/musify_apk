@@ -590,7 +590,9 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
 
         is DownloadState.Running -> ActionRow(
             icon = SfIcons.Download,
-            label = stringResource(R.string.download_notification_title),
+            label = stringResource(
+                if (state.converting) R.string.converting else R.string.download_notification_title,
+            ),
             // Indeterminate until the first response names a length; a
             // stuck "0%" reads as broken where a bare label reads as starting.
             value = if (state.fraction > 0f) "${(state.fraction * 100).toInt()}%" else null,
@@ -617,6 +619,14 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
                 tint = palette.accent,
                 accent = palette.accent,
             ) { scope.launch { Downloads.delete(context, song.videoId) } }
+            if (!isOffline) {
+                ActionRow(
+                    icon = SfIcons.Download,
+                    label = stringResource(R.string.download_format_style_action),
+                    accent = palette.accent,
+                    onClick = onDownload,
+                )
+            }
         } else if (!isOffline) {
             ActionRow(
                 icon = SfIcons.Download,

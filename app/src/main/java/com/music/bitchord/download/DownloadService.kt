@@ -197,6 +197,7 @@ class DownloadService : Service() {
             ?: 0
 
         val song = current
+        val convertingOnly = runningStates.size == 1 && runningStates[0].converting
         val title = when {
             runningStates.size > 1 -> "Downloading ${runningStates.size} songs"
             else -> song?.title ?: "Downloading"
@@ -205,6 +206,8 @@ class DownloadService : Service() {
             runningStates.size > 1 && waiting > 0 -> "$waiting more queued"
             runningStates.size > 1 -> song?.title.orEmpty()
             song == null -> "Starting"
+            convertingOnly && waiting > 0 -> "${getString(R.string.converting)} · $waiting more queued"
+            convertingOnly -> "${song.artist} · ${getString(R.string.converting)}"
             waiting > 0 -> "${song.artist} · $waiting more queued"
             else -> song.artist
         }

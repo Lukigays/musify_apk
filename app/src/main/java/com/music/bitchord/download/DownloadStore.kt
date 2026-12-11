@@ -11,6 +11,7 @@ import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.settings.AppSettings
 import androidx.annotation.RequiresApi
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.playback.VarispeedPreset
 import java.io.File
 import java.io.OutputStream
 import java.util.Locale
@@ -84,7 +85,11 @@ object DownloadStore {
      * else — no tags to group by — so leading with the artist is the only thing
      * that puts an album back together in the listing.
      */
-    fun fileNameFor(song: Song, extension: String): String {
+    fun fileNameFor(
+        song: Song,
+        extension: String,
+        soundStyle: VarispeedPreset = VarispeedPreset.OFF,
+    ): String {
         val artist = sanitise(song.artist)
         val title = sanitise(song.title)
         val stem = when {
@@ -92,7 +97,22 @@ object DownloadStore {
             title.isEmpty() -> artist
             else -> "$artist - $title"
         }.ifEmpty { song.videoId }
-        return "${stem.take(MAX_STEM_CHARS).trimEnd()}.$extension"
+        val styleTag = styleSuffix(soundStyle)
+        val base = stem.take(MAX_STEM_CHARS).trimEnd()
+        val withStyle = if (styleTag != null) "$base ($styleTag)" else base
+        return "$withStyle.$extension"
+    }
+
+    private fun styleSuffix(style: VarispeedPreset): String? = when (style) {
+        VarispeedPreset.OFF -> null
+        VarispeedPreset.SPED_UP -> "Sped up"
+        VarispeedPreset.SLOWED_REVERB -> "Slowed + reverb"
+        VarispeedPreset.NIGHTCORE -> "Nightcore"
+        VarispeedPreset.LO_FI -> "Lo-fi"
+        VarispeedPreset.EIGHT_D -> "8D"
+        VarispeedPreset.CONCERT -> "Concert"
+        VarispeedPreset.SPED_UP_REVERB -> "Sped up + reverb"
+        VarispeedPreset.CUSTOM -> "Custom"
     }
 
     /**
@@ -139,6 +159,7 @@ object DownloadStore {
     fun storable(codec: String?): Storable? = when (codec?.lowercase(Locale.ROOT)?.trim()) {
         "flac", "x-flac" -> Storable("flac", "audio/flac")
         "wav", "x-wav", "wave" -> Storable("wav", "audio/x-wav")
+        "mp3", "mpeg", "mpga" -> Storable("mp3", "audio/mpeg")
         "alac", "m4a", "mp4", "eac3-joc", "ec3-joc", "dolby-atmos" -> Storable("m4a", "audio/mp4")
         else -> null
     }

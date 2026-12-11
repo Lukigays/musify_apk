@@ -1599,4 +1599,20 @@
     <string name="sound_style_concert">Концерт</string>
     <string name="sound_style_concert_desc">Звучит как большой зал</string>
     <string name="sound_style_custom">Пользовательский</string>
+    <string name="converting">Конвертация аудио…</string>
+    <string name="download_format_style_action">Скачать формат / стиль…</string>
+    <string name="download_options_title">Скачать аудио</string>
+    <string name="download_format">Формат файла</string>
+    <string name="download_sound_style">Стиль звука при скачивании</string>
+    <string name="download_format_original">Оригинал</string>
+    <string name="download_format_original_detail">Сохранить исходный поток без изменений</string>
+    <string name="download_format_mp3_detail">320 кбит/с · Универсальная совместимость</string>
+    <string name="download_format_m4a_detail">256 кбит/с AAC · Компактно и качественно</string>
+    <string name="download_format_flac_detail">FLAC без потерь · Большой размер</string>
+    <string name="download_format_wav_detail">Несжатый 16-бит PCM WAV</string>
+    <string name="download_original_with_style_note">Сохраняется в M4A (256 кбит/с AAC) со стилем звука</string>
+    <string name="download_ask_every_time">Спрашивать перед скачиванием</string>
+    <string name="download_ask_every_time_subtitle">Выбирать формат и стиль звука при каждом скачивании</string>
+    <string name="download_format_footer">Скачанные треки конвертируются офлайн в MP3, M4A, FLAC или WAV. MP3, M4A и FLAC содержат теги и обложку.</string>
+    <string name="download_sound_style_footer">Встраивает скорость, реверберацию, 8D, Lo-fi или Concert прямо в скачанные файлы.</string>
 </resources>

@@ -66,7 +66,7 @@ object MediaTagger {
      * a half-written one: a WAV's metadata lives in RIFF chunks that a good
      * number of players ignore outright.
      */
-    private val TAGGABLE = setOf("m4a", "webm", "flac")
+    private val TAGGABLE = setOf("m4a", "webm", "flac", "mp3")
 
     /**
      * Whether a file of [extension] gets tags at all.
@@ -212,10 +212,14 @@ object MediaTagger {
         val plain = lyrics?.plain
         val words = lyrics?.enhanced
 
-        // FLAC is the format worth not doing in memory, and the only one that
-        // can be done any other way — see [tagFlacStreaming].
+        // FLAC and MP3 can stream-copy audio frames without holding the track in memory.
         if (extension == "flac" &&
             tagFlacStreaming(context, uri, track, plain, words, artwork)
+        ) {
+            return
+        }
+        if (extension == "mp3" &&
+            tagMp3Streaming(context, uri, track, plain, words, artwork)
         ) {
             return
         }
@@ -234,6 +238,16 @@ object MediaTagger {
                     plain,
                     artwork?.bytes,
                     coverIsPng = false,
+                    wordLyrics = words,
+                )
+                "mp3" -> Mp3Tagger.tag(
+                    original,
+                    track.title,
+                    track.artist,
+                    track.albumName,
+                    plain,
+                    artwork?.bytes,
+                    artwork?.mime ?: "image/jpeg",
                     wordLyrics = words,
                 )
                 "flac" -> FlacTagger.tag(
@@ -338,6 +352,45 @@ object MediaTagger {
             true
         }.onFailure {
             Log.w(TAG, "streaming flac tag failed for ${track.videoId}: ${it.message}")
+            temp.delete()
+        }.getOrDefault(false)
+    }
+
+    private fun tagMp3Streaming(
+        context: Context,
+        uri: Uri,
+        track: Song,
+        lyrics: String?,
+        wordLyrics: String?,
+        artwork: Artwork?,
+    ): Boolean {
+        val head = readPrefix(context, uri, 16) ?: return false
+        val rewrite = Mp3Tagger.header(
+            head,
+            track.title,
+            track.artist,
+            track.albumName,
+            lyrics,
+            artwork?.bytes,
+            artwork?.mime ?: "image/jpeg",
+            wordLyrics = wordLyrics,
+        ) ?: return true
+
+        val temp = File(context.cacheDir, "tagging-${track.videoId.hashCode()}-${System.nanoTime()}.mp3")
+        return runCatching {
+            temp.outputStream().buffered().use { sink ->
+                sink.write(rewrite.metadata)
+                openInput(context, uri)?.use { source ->
+                    if (rewrite.audioStart > 0) {
+                        source.skipFully(rewrite.audioStart.toLong())
+                    }
+                    source.copyTo(sink, COPY_BUFFER)
+                } ?: error("could not reopen $uri")
+            }
+            replaceWith(context, uri, temp)
+            true
+        }.onFailure {
+            Log.w(TAG, "streaming mp3 tag failed for ${track.videoId}: ${it.message}")
             temp.delete()
         }.getOrDefault(false)
     }

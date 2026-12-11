@@ -1565,4 +1565,20 @@
     <string name="sound_style_concert">Konzert</string>
     <string name="sound_style_concert_desc">Klingt wie ein großer Saal</string>
     <string name="sound_style_custom">Benutzerdefiniert</string>
+    <string name="converting">Audio wird konvertiert…</string>
+    <string name="download_format_style_action">Format / Klangstil herunterladen…</string>
+    <string name="download_options_title">Audio herunterladen</string>
+    <string name="download_format">Ausgabeformat</string>
+    <string name="download_sound_style">Download-Klangstil</string>
+    <string name="download_format_original">Original</string>
+    <string name="download_format_original_detail">Quellstream unverändert behalten</string>
+    <string name="download_format_mp3_detail">320 kbps · Universelle Kompatibilität</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · Kompakt, hohe Qualität</string>
+    <string name="download_format_flac_detail">Verlustfreies FLAC · Größere Datei</string>
+    <string name="download_format_wav_detail">Unkomprimiertes 16-Bit-PCM-WAV</string>
+    <string name="download_original_with_style_note">Wird als M4A (256 kbps AAC) mit Klangstil gespeichert</string>
+    <string name="download_ask_every_time">Vor dem Download fragen</string>
+    <string name="download_ask_every_time_subtitle">Format und Klangstil bei jedem Download wählen</string>
+    <string name="download_format_footer">Heruntergeladene Titel werden offline in MP3, M4A, FLAC oder WAV konvertiert. MP3, M4A und FLAC enthalten Tags und Cover.</string>
+    <string name="download_sound_style_footer">Rendert Tempo, Hall, 8D-Raumklang, Lo-fi oder Concert direkt in die heruntergeladenen Dateien.</string>
 </resources>

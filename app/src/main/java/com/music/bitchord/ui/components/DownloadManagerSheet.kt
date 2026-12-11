@@ -386,10 +386,11 @@ private fun DownloadManagerRow(
                     )
                     Spacer(Modifier.height(3.dp))
                     RowStatus(
-                        if (progress.fraction > 0f) {
-                            stringResource(R.string.downloading_progress, (progress.fraction * 100).toInt())
-                        } else {
-                            stringResource(R.string.starting)
+                        when {
+                            progress.converting -> stringResource(R.string.converting)
+                            progress.fraction > 0f ->
+                                stringResource(R.string.downloading_progress, (progress.fraction * 100).toInt())
+                            else -> stringResource(R.string.starting)
                         },
                     )
                 }

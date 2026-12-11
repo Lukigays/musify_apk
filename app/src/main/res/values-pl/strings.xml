@@ -1604,4 +1604,20 @@
     <string name="sound_style_concert">Koncert</string>
     <string name="sound_style_concert_desc">Brzmi jak duża sala</string>
     <string name="sound_style_custom">Własny</string>
+    <string name="converting">Konwertowanie dźwięku…</string>
+    <string name="download_format_style_action">Pobierz format / styl…</string>
+    <string name="download_options_title">Pobierz dźwięk</string>
+    <string name="download_format">Format wyjściowy</string>
+    <string name="download_sound_style">Styl dźwięku pobierania</string>
+    <string name="download_format_original">Oryginał</string>
+    <string name="download_format_original_detail">Zachowaj źródło bez zmian</string>
+    <string name="download_format_mp3_detail">320 kbps · Uniwersalna zgodność</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · Mały rozmiar, wysoka jakość</string>
+    <string name="download_format_flac_detail">Bezstratny FLAC · Większy plik</string>
+    <string name="download_format_wav_detail">Nieskompresowany 16-bitowy PCM WAV</string>
+    <string name="download_original_with_style_note">Zapisuje jako M4A (256 kbps AAC) ze stylem dźwięku</string>
+    <string name="download_ask_every_time">Pytaj przed pobraniem</string>
+    <string name="download_ask_every_time_subtitle">Wybieraj format i styl dźwięku przy każdym pobraniu</string>
+    <string name="download_format_footer">Pobrane utwory są konwertowane offline do MP3, M4A, FLAC lub WAV. MP3, M4A i FLAC zawierają tagi i okładkę.</string>
+    <string name="download_sound_style_footer">Zapisuje tempo, pogłos, efekt 8D, Lo-fi lub Concert bezpośrednio w pobranych plikach.</string>
 </resources>

@@ -132,6 +132,27 @@ enum class DownloadQuality(
     ),
 }
 
+/**
+ * Output container/codec for downloaded tracks.
+ *
+ * [ORIGINAL] keeps the upstream audio stream unmodified when no Sound style
+ * effect is selected; otherwise it falls back to [M4A] so the processed audio
+ * can be saved cleanly into a portable container.
+ */
+enum class DownloadFormat(
+    val extension: String?,
+    val mimeType: String?,
+    val codecLabel: String,
+    val label: String,
+    val detail: String,
+) {
+    ORIGINAL(null, null, "ORIGINAL", "Original", "Keep source stream as-is"),
+    MP3("mp3", "audio/mpeg", "MP3", "MP3", "320 kbps · Universal compatibility"),
+    M4A("m4a", "audio/mp4", "AAC", "M4A (AAC)", "256 kbps · Compact high quality"),
+    FLAC("flac", "audio/flac", "FLAC", "FLAC", "Lossless · Larger file size"),
+    WAV("wav", "audio/x-wav", "PCM", "WAV", "Uncompressed PCM · Studio raw"),
+}
+
 enum class ThemeMode(val label: String) {
     SYSTEM("System"), LIGHT("Light"), DARK("Dark")
 }
@@ -239,6 +260,9 @@ object AppSettings {
      * keeps it that way for the people it didn't.
      */
     val downloadQuality = MutableStateFlow(DownloadQuality.LOSSLESS)
+    val downloadFormat = MutableStateFlow(DownloadFormat.ORIGINAL)
+    val downloadSoundStyle = MutableStateFlow(VarispeedPreset.OFF)
+    val askDownloadOptions = MutableStateFlow(true)
 
     /**
      * Refuse to start a download while the connection charges for data.
@@ -1108,6 +1132,13 @@ object AppSettings {
         bypassLosslessOutputCheck.value = prefs.getBoolean(KEY_BYPASS_LOSSLESS_OUTPUT_CHECK, true)
         migrateDownloadQuality()
         downloadQuality.value = readDownloadQuality()
+        downloadFormat.value = runCatching {
+            DownloadFormat.valueOf(prefs.getString(KEY_DOWNLOAD_FORMAT, null) ?: DownloadFormat.ORIGINAL.name)
+        }.getOrDefault(DownloadFormat.ORIGINAL)
+        downloadSoundStyle.value = runCatching {
+            VarispeedPreset.valueOf(prefs.getString(KEY_DOWNLOAD_SOUND_STYLE, null) ?: VarispeedPreset.OFF.name)
+        }.getOrDefault(VarispeedPreset.OFF).let { if (it in VarispeedPreset.SOUND_STYLES) it else VarispeedPreset.OFF }
+        askDownloadOptions.value = prefs.getBoolean(KEY_ASK_DOWNLOAD_OPTIONS, true)
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
@@ -1456,6 +1487,22 @@ object AppSettings {
     fun setDownloadQuality(value: DownloadQuality) {
         downloadQuality.value = value
         prefs.edit().putString(KEY_QUALITY_DOWNLOAD, value.name).apply()
+    }
+
+    fun setDownloadFormat(value: DownloadFormat) {
+        downloadFormat.value = value
+        prefs.edit().putString(KEY_DOWNLOAD_FORMAT, value.name).apply()
+    }
+
+    fun setDownloadSoundStyle(value: VarispeedPreset) {
+        val safe = if (value in VarispeedPreset.SOUND_STYLES) value else VarispeedPreset.OFF
+        downloadSoundStyle.value = safe
+        prefs.edit().putString(KEY_DOWNLOAD_SOUND_STYLE, safe.name).apply()
+    }
+
+    fun setAskDownloadOptions(value: Boolean) {
+        askDownloadOptions.value = value
+        prefs.edit().putBoolean(KEY_ASK_DOWNLOAD_OPTIONS, value).apply()
     }
 
     fun setWifiOnlyDownloads(value: Boolean) {
@@ -2617,6 +2664,9 @@ object AppSettings {
     private const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
+    private const val KEY_DOWNLOAD_FORMAT = "download_format"
+    private const val KEY_DOWNLOAD_SOUND_STYLE = "download_sound_style"
+    private const val KEY_ASK_DOWNLOAD_OPTIONS = "ask_download_options"
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"

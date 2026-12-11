@@ -10,7 +10,9 @@ import androidx.core.content.ContextCompat
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.DownloadFormat
 import com.music.bitchord.data.settings.DownloadQuality
+import com.music.bitchord.playback.VarispeedPreset
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
@@ -47,10 +49,19 @@ sealed interface DownloadState {
     data object Queued : DownloadState
 
     /** [fraction] is 0f until the length is known, which is the first thing asked for. */
-    data class Running(val fraction: Float) : DownloadState
+    data class Running(val fraction: Float, val converting: Boolean = false) : DownloadState
 
     data class Failed(val reason: String) : DownloadState
 }
+
+/**
+ * Per-request output format and Sound Style selection attached to a queued
+ * download so mid-queue settings edits don't splice options inside one item.
+ */
+data class DownloadOptions(
+    val format: DownloadFormat = AppSettings.downloadFormat.value,
+    val soundStyle: VarispeedPreset = AppSettings.downloadSoundStyle.value,
+)
 
 /**
  * The download queue, and the record of what came out of it.
@@ -132,6 +143,9 @@ object Downloads {
     /** Waiting, in the order asked for. Guarded by [lock]. */
     private val pending = LinkedHashMap<String, Song>()
 
+    /** Per-videoId format/sound-style choices captured at ask time. */
+    private val pendingOptions = java.util.concurrent.ConcurrentHashMap<String, DownloadOptions>()
+
     private val lock = Any()
 
     /**
@@ -180,11 +194,18 @@ object Downloads {
      *   one of many. Carried no further than [DownloadSession], which is the
      *   only thing that has to say *why* forty tracks are in the queue.
      */
-    fun enqueue(context: Context, song: Song, from: String? = null) {
+    fun enqueue(
+        context: Context,
+        song: Song,
+        from: String? = null,
+        options: DownloadOptions = DownloadOptions(),
+    ) {
         val id = song.videoId
+        val converting = AudioDownloadConverter.resolveTargetFormat(options.format, options.soundStyle) !=
+            DownloadFormat.ORIGINAL
         // A copy straight out of the song cache spends no data, so the Wi-Fi
         // rule has nothing to say about it.
-        if (!AppSettings.downloadsAllowedNow && !servableFromCache(id)) {
+        if (!AppSettings.downloadsAllowedNow && !servableFromCache(id, converting)) {
             // Distinct from the duplicate-tap no-op below: nothing is in flight
             // here to leave alone, and a refusal nobody is told about reads as a
             // dead button. A download already queued or running started on a
@@ -199,6 +220,7 @@ object Downloads {
         synchronized(lock) {
             if (id in pending || id in running) return
             pending[id] = song
+            pendingOptions[id] = options
         }
         _active.update { it + (id to DownloadState.Queued) }
         DownloadSession.queued(song, from)
@@ -211,7 +233,10 @@ object Downloads {
             // means the queue has nothing to drain it and would sit there
             // looking accepted forever.
             Log.w(TAG, "could not start the download service: ${it.message}")
-            synchronized(lock) { pending.remove(id) }
+            synchronized(lock) {
+                pending.remove(id)
+                pendingOptions.remove(id)
+            }
             fail(id, "Downloads can't start right now")
         }
     }
@@ -239,8 +264,8 @@ object Downloads {
      * it whole — a download that needs no network at all. Reads the cache's
      * index and the first bytes of one file.
      */
-    fun servableFromCache(videoId: String): Boolean =
-        videoId in fromCache && AudioCache.completeCopyOf(videoId)?.let(::cachedRoute) != null
+    fun servableFromCache(videoId: String, converting: Boolean = false): Boolean =
+        videoId in fromCache && AudioCache.completeCopyOf(videoId)?.let { cachedRoute(it, converting) } != null
 
     /**
      * Drop [videoId] from the queue, or stop it if it is one of the ones
@@ -254,6 +279,7 @@ object Downloads {
     fun cancel(videoId: String) {
         val job = synchronized(lock) {
             pending.remove(videoId)
+            pendingOptions.remove(videoId)
             if (videoId !in running) return@synchronized null
             running.remove(videoId)
         }
@@ -283,6 +309,7 @@ object Downloads {
      */
     internal suspend fun downloadNow(context: Context, songs: List<Song>, from: String?): Set<String> {
         val handled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val batchOptions = DownloadOptions()
         val claimed = synchronized(lock) {
             songs.filter { song ->
                 val id = song.videoId
@@ -291,6 +318,7 @@ object Downloads {
                     false
                 } else {
                     running[id] = null
+                    pendingOptions[id] = batchOptions
                     true
                 }
             }
@@ -958,14 +986,15 @@ object Downloads {
         _active.update { it + (id to DownloadState.Running(0f)) }
         DownloadSession.running(id, 0f)
 
+        val options = pendingOptions.remove(id) ?: DownloadOptions()
         try {
-            val plan = prepare(context, song)
+            val plan = prepare(context, song, options)
             // The manager is showing the row that was tapped, which for a music
             // video is the wrong title and the wrong cover for the file actually
             // being written. Corrected here rather than left to disagree with
             // the notification and with the Downloads page afterwards.
             DownloadSession.retitle(id, plan.track)
-            transfer(context, song, plan)
+            transfer(context, song, plan, options)
         } catch (e: CancellationException) {
             clear(id)
             throw e
@@ -996,7 +1025,11 @@ object Downloads {
      * running for a track that is still queued — or for one that gets cancelled
      * before its turn — and a preparation is not a download.
      */
-    internal suspend fun prepare(context: Context, song: Song): Prepared = withContext(Dispatchers.IO) {
+    internal suspend fun prepare(
+        context: Context,
+        song: Song,
+        options: DownloadOptions = DownloadOptions(),
+    ): Prepared = withContext(Dispatchers.IO) {
         // Downloads preserve the exact item the listener picked. Catalogue
         // matching is a manual playback action and must not silently change a
         // download or its filename.
@@ -1007,46 +1040,56 @@ object Downloads {
         // would let a change made mid-download splice two renditions into
         // one file.
         val quality = AppSettings.downloadQuality.value
+        val effectiveFormat = AudioDownloadConverter.resolveTargetFormat(options.format, options.soundStyle)
+        val converting = effectiveFormat != DownloadFormat.ORIGINAL
 
         // Asked before the lookup rather than after it, unlike the check on the
-        // route's own filename below. A file already sitting in Music under a
-        // lossless extension is the answer to the whole question, and spending
-        // a twenty-second module search to arrive at a name we could have
-        // guessed is the difference between re-running a 300-track queue in
-        // seconds and re-running it in hours. Only the extensions that can only
-        // be lossless are worth guessing at: an `.m4a` may be this app's ALAC
-        // or its AAC, and adopting the wrong one would quietly answer a request
-        // for lossless with a transcode.
-        //
-        // Asked on every rung, not just Lossless: High keeps an addon's FLAC
-        // when nothing lossy beats YouTube (see [SourceResolver.forDownload]),
-        // and a FLAC already on disk is the song whatever the setting.
-        LOSSLESS_EXTENSIONS.firstNotNullOfOrNull { extension ->
-            DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension))
-        }?.let { uri ->
-            return@withContext Prepared(song.videoId, track, route = null, alreadyAt = uri)
+        // route's own filename below. When keeping Original format with Normal
+        // sound style, a file already sitting in Music under a lossless extension
+        // answers the whole question immediately. When converting format or baking
+        // a Sound Style, we only skip if the exact target file already exists.
+        if (!converting) {
+            LOSSLESS_EXTENSIONS.firstNotNullOfOrNull { extension ->
+                DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension))
+            }?.let { uri ->
+                return@withContext Prepared(song.videoId, track, route = null, alreadyAt = uri)
+            }
+        } else {
+            val targetExt = effectiveFormat.extension
+            if (targetExt != null) {
+                DownloadStore.existing(
+                    context,
+                    DownloadStore.fileNameFor(track, targetExt, options.soundStyle),
+                )?.let { uri ->
+                    return@withContext Prepared(song.videoId, track, route = null, alreadyAt = uri)
+                }
+            }
         }
 
         // Asked for from the Cached songs folder: the copy already on disk is
         // the answer, if it is whole. See [fromCache].
         if (fromCache.remove(song.videoId)) {
-            AudioCache.completeCopyOf(song.videoId)?.let(::cachedRoute)?.let { route ->
+            AudioCache.completeCopyOf(song.videoId)?.let { cachedRoute(it, converting) }?.let { route ->
                 Log.d(TAG, "downloading ${song.videoId} from the song cache as .${route.extension}")
                 return@withContext Prepared(song.videoId, track, route = route, alreadyAt = null)
             }
         }
         val route = try {
-            routeFor(context, track, quality)
+            routeFor(context, track, quality, requireSingleFile = converting)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // No connection, or nothing would resolve. A complete copy in the
             // song cache is still the song, and better saved than refused.
-            AudioCache.completeCopyOf(song.videoId)?.let(::cachedRoute)
+            AudioCache.completeCopyOf(song.videoId)?.let { cachedRoute(it, converting) }
                 ?.also { Log.w(TAG, "${song.videoId} could not be fetched (${e.message}); saving the cached copy") }
                 ?: throw e
         }
-        Log.d(TAG, "downloading ${song.videoId} as .${route.extension} (${route.describe}, ${quality.label})")
+        Log.d(
+            TAG,
+            "downloading ${song.videoId} as .${effectiveFormat.extension ?: route.extension} " +
+                "(${route.describe}, ${quality.label}, style=${options.soundStyle.name})",
+        )
         Prepared(song.videoId, track, route = route, alreadyAt = null)
     }
 
@@ -1075,7 +1118,12 @@ object Downloads {
      * commits or aborts, so a caller is free to call it a second time with a
      * freshly resolved plan without the first attempt leaving anything behind.
      */
-    private suspend fun transfer(context: Context, song: Song, plan: Prepared) {
+    private suspend fun transfer(
+        context: Context,
+        song: Song,
+        plan: Prepared,
+        options: DownloadOptions = DownloadOptions(),
+    ) {
         val id = song.videoId
         val track = plan.track
 
@@ -1088,33 +1136,26 @@ object Downloads {
             return
         }
         val route = plan.route ?: error("Nothing to download")
+        val effectiveFormat = AudioDownloadConverter.resolveTargetFormat(options.format, options.soundStyle)
+        val converting = effectiveFormat != DownloadFormat.ORIGINAL
+        val outExtension = if (converting) effectiveFormat.extension!! else route.extension
+        val outMime = if (converting) effectiveFormat.mimeType!! else route.mimeType
 
         var pending: DownloadStore.Pending? = null
         var lyrics: Deferred<LyricsTag.Embeddable?>? = null
         var artwork: Deferred<MediaTagger.Artwork?>? = null
+        var rawTemp: File? = null
+        var convTemp: File? = null
         try {
             coroutineScope {
-                // Started before the transfer rather than after it, so four lyric
-                // services are being raced while the bytes are already moving. Done
-                // after the commit instead, every download would pay the slowest of
-                // them in dead time — and it is a *suspending* wait, so it would sit
-                // in the one stretch of this function that has no way back: past the
-                // commit, [pending] is null and a cancellation there would abandon a
-                // finished file that nothing has recorded yet. Awaited below while
-                // there is still a pending destination to abort.
-                //
-                // [LyricsTag.forTrack] is contracted not to throw for anything but
-                // cancellation, and that contract is load-bearing here: this is a
-                // plain child of the scope, so a failure inside it would cancel the
-                // download it was only meant to decorate.
-                // HLS has no tag container, but its private offline package has
-                // sidecars for exactly the same lyrics and full-resolution cover.
-                if (route.taggable && (route.offlineHls != null || MediaTagger.carriesTags(route.extension))) {
+                if (route.taggable && (route.offlineHls != null || MediaTagger.carriesTags(outExtension))) {
                     lyrics = async { LyricsTag.forTrack(track) }
+                    artwork = async { MediaTagger.artworkFor(context, track) }
+                } else if (route.taggable && converting) {
                     artwork = async { MediaTagger.artworkFor(context, track) }
                 }
 
-                val name = DownloadStore.fileNameFor(track, route.extension)
+                val name = DownloadStore.fileNameFor(track, outExtension, options.soundStyle)
                 val alreadyThere = DownloadStore.existing(context, name)
                 if (alreadyThere != null) {
                     Log.d(TAG, "$name is already in Music; adopting it")
@@ -1159,24 +1200,72 @@ object Downloads {
                     return@coroutineScope
                 }
 
-                val destination = DownloadStore.begin(context, name, route.mimeType)
-                pending = destination
-                destination.openStream().use { sink ->
-                    route.write(sink) { written, total ->
-                        val fraction = written.toFloat() / total
-                        _active.update { it + (id to DownloadState.Running(fraction)) }
-                        DownloadSession.running(id, fraction)
+                val finalFormatBadge: String?
+                if (converting) {
+                    val stamp = System.nanoTime()
+                    val raw = File(context.cacheDir, "dl-raw-${id.hashCode()}-$stamp.${route.extension}")
+                    val conv = File(context.cacheDir, "dl-conv-${id.hashCode()}-$stamp.$outExtension")
+                    rawTemp = raw
+                    convTemp = conv
+
+                    raw.outputStream().buffered().use { sink ->
+                        route.write(sink) { written, total ->
+                            val rawFrac = if (total > 0L) (written.toFloat() / total).coerceIn(0f, 1f) else 0f
+                            val fraction = rawFrac * 0.80f
+                            _active.update { it + (id to DownloadState.Running(fraction, converting = false)) }
+                            DownloadSession.running(id, fraction, converting = false)
+                        }
                     }
+
+                    _active.update { it + (id to DownloadState.Running(0.82f, converting = true)) }
+                    DownloadSession.running(id, 0.82f, converting = true)
+
+                    val convertedOk = AudioDownloadConverter.convert(
+                        inputFile = raw,
+                        outputFile = conv,
+                        targetFormat = effectiveFormat,
+                        soundStyle = options.soundStyle,
+                    )
+                    raw.delete()
+                    rawTemp = null
+                    if (!convertedOk || !conv.exists() || conv.length() == 0L) {
+                        error("Couldn't convert audio to ${effectiveFormat.label}")
+                    }
+
+                    _active.update { it + (id to DownloadState.Running(0.95f, converting = true)) }
+                    DownloadSession.running(id, 0.95f, converting = true)
+
+                    val destination = DownloadStore.begin(context, name, outMime)
+                    pending = destination
+                    destination.openStream().use { sink ->
+                        conv.inputStream().buffered().use { src -> src.copyTo(sink) }
+                    }
+                    conv.delete()
+                    convTemp = null
+                    finalFormatBadge = convertedDownloadBadge(effectiveFormat, options.soundStyle)
+                } else {
+                    val destination = DownloadStore.begin(context, name, outMime)
+                    pending = destination
+                    destination.openStream().use { sink ->
+                        route.write(sink) { written, total ->
+                            val fraction = written.toFloat() / total
+                            _active.update { it + (id to DownloadState.Running(fraction)) }
+                            DownloadSession.running(id, fraction)
+                        }
+                    }
+                    finalFormatBadge = route.downloadFormat
                 }
+
+                val destination = pending ?: error("Download destination missing")
                 val words = lyrics?.await()
                 val cover = artwork?.await()
                 // Publish only after metadata is part of the file. This keeps
                 // concurrent album workers from exposing untagged tracks.
-                MediaTagger.embed(context, destination.tagUri, track, route.extension, words, cover)
+                MediaTagger.embed(context, destination.tagUri, track, outExtension, words, cover)
                 val artworkUri = MediaTagger.persistArtwork(context, track.thumbnailUrl, cover)
                 val savedUri = destination.commit()
                 pending = null
-                remember(song, track, savedUri, route.downloadFormat, artworkUri)
+                remember(song, track, savedUri, finalFormatBadge, artworkUri)
                 DownloadSession.done(id)
                 clear(id)
                 Log.d(TAG, "saved $name")
@@ -1185,11 +1274,8 @@ object Downloads {
             pending?.abort()
             throw e
         } finally {
-            // Every exit needs this, not just the failing ones: the adopt-it
-            // path above returns with the lookup still in flight, and
-            // [coroutineScope] does not return while a child of it is running —
-            // so an unwaited job would hold the whole queue up for the length of
-            // a lyrics search per already-downloaded track.
+            rawTemp?.delete()
+            convTemp?.delete()
             lyrics?.cancel()
             artwork?.cancel()
         }
@@ -1247,15 +1333,20 @@ object Downloads {
      *   than to the middle of this one. [Downloader.fetch] resolves again after
      *   a mid-download refusal and has to ask for the same rung it started on.
      */
-    private suspend fun routeFor(context: Context, track: Song, quality: DownloadQuality): Route {
+    private suspend fun routeFor(
+        context: Context,
+        track: Song,
+        quality: DownloadQuality,
+        requireSingleFile: Boolean = false,
+    ): Route {
         val row = SourceRegistry.parseTrackKey(track.videoId)
         row?.let { (configId, trackId) ->
-            fromRow(track, configId, trackId, quality)?.let { kept ->
-                sourceRoute(context, track, kept)?.let { return it }
+            fromRow(track, configId, trackId, quality, requireSingleFile)?.let { kept ->
+                sourceRoute(context, track, kept, requireSingleFile)?.let { return it }
             }
         }
-        fromSources(track, quality)?.let { kept ->
-            sourceRoute(context, track, kept)?.let { return it }
+        fromSources(track, quality, requireSingleFile)?.let { kept ->
+            sourceRoute(context, track, kept, requireSingleFile)?.let { return it }
         }
         if (row != null) {
             val name = SourceRegistry.config(row.first)?.displayName ?: "its source"
@@ -1264,7 +1355,9 @@ object Downloads {
         // MediaStore.Audio refuses audio/webm on affected Android versions.
         // Keep Opus for app-private downloads, but pin exported downloads to
         // AAC-in-MP4 for both the initial resolve and any mid-transfer retry.
-        val requireM4a = AppSettings.exportDownloads.value
+        // When converting offline (MP3/M4A/FLAC/WAV or Sound Style), WebM Opus
+        // is decoded locally into the requested format before hitting MediaStore.
+        val requireM4a = AppSettings.exportDownloads.value && !requireSingleFile
         val stream = StreamResolver.resolveForDownload(track.videoId, quality.maxKbps, requireM4a)
         return Route(
             extension = stream.downloadExtension,
@@ -1288,7 +1381,12 @@ object Downloads {
     private class Kept(val stream: SourceStream, val probe: Downloader.Probe)
 
     /** How to write [kept], or null when it can't be filed where downloads go. */
-    private fun sourceRoute(context: Context, track: Song, kept: Kept): Route? {
+    private fun sourceRoute(
+        context: Context,
+        track: Song,
+        kept: Kept,
+        requireSingleFile: Boolean = false,
+    ): Route? {
         val stream = kept.stream
         return when (val probe = kept.probe) {
             is Downloader.Probe.File -> Route(
@@ -1307,10 +1405,7 @@ object Downloads {
                 when {
                     // A manifest's segments are joined back into one ordinary
                     // file — see [ManifestFile] — exported or not, so a lossless
-                    // download is a `.flac` wherever it lands. Exports used to
-                    // decline manifests instead, which meant YouTube: Tidal
-                    // serves every lossless tier as a manifest, so an exporting
-                    // user heard FLAC and saved 131kbps AAC.
+                    // download is a `.flac` wherever it lands.
                     assembled != null -> Route(
                         extension = assembled.extension,
                         mimeType = assembled.mimeType,
@@ -1323,10 +1418,9 @@ object Downloads {
                             )
                         },
                     )
-                    // Only a codec the assembler can't file gets this far, and
-                    // [keepable] has already kept it out of an export.
-                    AppSettings.exportDownloads.value -> {
-                        Log.d(TAG, "can't export a ${stream.format.summary} manifest for ${track.videoId}")
+                    // Un-assemblable HLS/DASH cannot feed offline audio conversion or MediaStore export.
+                    requireSingleFile || AppSettings.exportDownloads.value -> {
+                        Log.d(TAG, "can't use a ${stream.format.summary} manifest for ${track.videoId}")
                         null
                     }
                     // DASH is saved *as* HLS — see [OfflineDash] for why — so
@@ -1350,11 +1444,11 @@ object Downloads {
     /**
      * A route that copies [copy] out of the song cache instead of fetching
      * anything, or null when it cannot be filed where downloads go: exported
-     * downloads are pinned away from WebM for the same MediaStore reason
-     * [routeFor] gives.
+     * downloads are pinned away from WebM when not converting for the same
+     * MediaStore reason [routeFor] gives.
      */
-    private fun cachedRoute(copy: AudioCache.CompleteCopy): Route? {
-        if (copy.extension == "webm" && AppSettings.exportDownloads.value) return null
+    private fun cachedRoute(copy: AudioCache.CompleteCopy, converting: Boolean = false): Route? {
+        if (!converting && copy.extension == "webm" && AppSettings.exportDownloads.value) return null
         return Route(
             extension = copy.extension,
             mimeType = copy.mimeType,
@@ -1390,7 +1484,11 @@ object Downloads {
      *   spend searching cannot be a window in which the setting changes and the
      *   two halves of one decision disagree.
      */
-    private suspend fun fromSources(track: Song, quality: DownloadQuality): Kept? {
+    private suspend fun fromSources(
+        track: Song,
+        quality: DownloadQuality,
+        requireSingleFile: Boolean = false,
+    ): Kept? {
         val target = TrackMatcher.targetOf(track)
         val probes = java.util.concurrent.ConcurrentHashMap<String, Downloader.Probe>()
         // The resolver keeps to [SOURCE_LOOKUP_MS] on its own. This outer bound
@@ -1404,7 +1502,7 @@ object Downloads {
                     target,
                     SourceResolver.requestForDownload(quality),
                     keep = { candidate ->
-                        keepable(candidate, target.durationSec)
+                        keepable(candidate, target.durationSec, requireSingleFile)
                             ?.also { probes[it.stream.url] = it.probe }
                             ?.stream
                     },
@@ -1428,7 +1526,13 @@ object Downloads {
      * [track] from the source it is a row of, as itself — see
      * [SourceResolver.forDownloadOfRow] — or null to match it elsewhere.
      */
-    private suspend fun fromRow(track: Song, configId: String, trackId: String, quality: DownloadQuality): Kept? {
+    private suspend fun fromRow(
+        track: Song,
+        configId: String,
+        trackId: String,
+        quality: DownloadQuality,
+        requireSingleFile: Boolean = false,
+    ): Kept? {
         val stream = try {
             SourceResolver.forDownloadOfRow(
                 configId,
@@ -1446,7 +1550,7 @@ object Downloads {
             Log.d(TAG, "${track.videoId}: its own source has nothing to download; matching it elsewhere")
             return null
         }
-        return keepable(stream, TrackMatcher.targetOf(track).durationSec)
+        return keepable(stream, TrackMatcher.targetOf(track).durationSec, requireSingleFile)
     }
 
     /**
@@ -1468,7 +1572,11 @@ object Downloads {
      *    the codec comes from the bytes and the bitrate from the file's length
      *    over the track's — marked inferred, as an addon's tier-derived 320 is.
      */
-    private suspend fun keepable(stream: SourceStream, durationSec: Int?): Kept? {
+    private suspend fun keepable(
+        stream: SourceStream,
+        durationSec: Int?,
+        requireSingleFile: Boolean = false,
+    ): Kept? {
         val probe = Downloader.probe(stream.url, stream.headers, stream.format.codec)
         if (probe == null) {
             Log.d(TAG, "${stream.format.summary}: not a file a download can keep; passing")
@@ -1478,8 +1586,8 @@ object Downloads {
         return when (probe) {
             is Downloader.Probe.Manifest -> {
                 val assembles = DownloadStore.storable(stream.format.codec)?.extension in ManifestFile.EXTENSIONS
-                if (export && !assembles) {
-                    Log.d(TAG, "${stream.format.summary}: a manifest an export can't file; passing")
+                if ((requireSingleFile || export) && !assembles) {
+                    Log.d(TAG, "${stream.format.summary}: a manifest that can't be filed as audio; passing")
                     return null
                 }
                 Kept(stream, probe)
@@ -1487,8 +1595,9 @@ object Downloads {
             is Downloader.Probe.File -> {
                 val container = probe.container
                 // MediaStore.Audio refuses audio/webm on affected Android
-                // versions — the same reason YouTube's route pins exports to AAC.
-                if (export && container == Downloader.Container.WEBM) {
+                // versions when exported unmodified; when converting offline we
+                // decode WebM into MP3/M4A/FLAC/WAV cleanly before storing.
+                if (!requireSingleFile && export && container == Downloader.Container.WEBM) {
                     Log.d(TAG, "${stream.format.summary}: WebM can't be exported; passing")
                     return null
                 }
@@ -1672,6 +1781,28 @@ internal fun youtubeDownloadBadge(extension: String, kbps: Int): String? {
     if (kbps <= 0) return null
     val codec = if (extension.equals("m4a", ignoreCase = true)) "AAC" else "OPUS"
     return "$codec · $kbps kbps"
+}
+
+internal fun convertedDownloadBadge(format: DownloadFormat, soundStyle: VarispeedPreset): String {
+    val base = when (format) {
+        DownloadFormat.MP3 -> "MP3 · 320 kbps"
+        DownloadFormat.M4A -> "M4A · 256 kbps"
+        DownloadFormat.FLAC -> "FLAC"
+        DownloadFormat.WAV -> "WAV"
+        DownloadFormat.ORIGINAL -> "ORIGINAL"
+    }
+    val style = when (soundStyle) {
+        VarispeedPreset.OFF -> null
+        VarispeedPreset.SPED_UP -> "Sped up"
+        VarispeedPreset.SLOWED_REVERB -> "Slowed + reverb"
+        VarispeedPreset.NIGHTCORE -> "Nightcore"
+        VarispeedPreset.LO_FI -> "Lo-fi"
+        VarispeedPreset.EIGHT_D -> "8D"
+        VarispeedPreset.CONCERT -> "Concert"
+        VarispeedPreset.SPED_UP_REVERB -> "Sped up + reverb"
+        VarispeedPreset.CUSTOM -> "Custom"
+    }
+    return if (style != null) "$base · $style" else base
 }
 
 /** Recover display metadata for private YouTube downloads made before it was persisted. */

@@ -184,7 +184,10 @@ import com.music.bitchord.playback.smart.AutomixModels
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.settings.DownloadFormat
 import com.music.bitchord.data.settings.DownloadQuality
+import com.music.bitchord.ui.components.localizedDetail
+import com.music.bitchord.ui.components.localizedLabel
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.PlayerTheme
@@ -337,6 +340,9 @@ fun SettingsScreen(
     val cacheLimitBytes by AppSettings.audioCacheLimitBytes.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
+    val downloadFormat by AppSettings.downloadFormat.collectAsStateWithLifecycle()
+    val downloadSoundStyle by AppSettings.downloadSoundStyle.collectAsStateWithLifecycle()
+    val askDownloadOptions by AppSettings.askDownloadOptions.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
@@ -681,6 +687,35 @@ fun SettingsScreen(
                     subtitle = stringResource(R.string.download_quality_subtitle, downloadQuality.perTrack),
                     value = downloadQuality.localizedLabel(),
                     onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_QUALITY) },
+                )
+            }
+            val downloadFormatTitle = stringResource(R.string.download_format)
+            row(downloadFormatTitle, "mp3", "m4a", "aac", "flac", "wav", "convert", "format") {
+                SettingsRow(
+                    icon = SfIcons.FileDownload,
+                    title = downloadFormatTitle,
+                    subtitle = downloadFormat.localizedDetail(),
+                    value = downloadFormat.localizedLabel(),
+                    onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_FORMAT) },
+                )
+            }
+            val downloadStyleTitle = stringResource(R.string.download_sound_style)
+            row(downloadStyleTitle, "style", "8d", "slowed", "reverb", "nightcore", "lofi", "concert", "sped up") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = downloadStyleTitle,
+                    subtitle = downloadSoundStyle.soundStyleDescription(),
+                    value = downloadSoundStyle.soundStyleTitle(),
+                    onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_SOUND_STYLE) },
+                )
+            }
+            val askOptionsTitle = stringResource(R.string.download_ask_every_time)
+            row(askOptionsTitle, "ask", "dialog", "format", "style", divided = false) {
+                SettingsSubRow(
+                    title = askOptionsTitle,
+                    checked = askDownloadOptions,
+                    onCheckedChange = AppSettings::setAskDownloadOptions,
+                    subtitle = stringResource(R.string.download_ask_every_time_subtitle),
                 )
             }
             // Reads as part of Download quality above it, not as a setting
@@ -3511,6 +3546,8 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     AUDIO_QUALITY_WIFI(R.string.on_wifi),
     AUDIO_QUALITY_CELLULAR(R.string.on_mobile_data),
     DOWNLOAD_QUALITY(R.string.download_quality),
+    DOWNLOAD_FORMAT(R.string.download_format),
+    DOWNLOAD_SOUND_STYLE(R.string.download_sound_style),
     SOUND_STYLE(R.string.sound_style),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     BIT_PERFECT(R.string.bit_perfect_output),
@@ -3591,6 +3628,34 @@ fun SettingsChoicePage(
                     footer = stringResource(R.string.download_quality_dialog_subtitle),
                 ) { quality ->
                     AppSettings.setDownloadQuality(quality)
+                    onChosen()
+                }
+            }
+
+            SettingsChoiceKind.DOWNLOAD_FORMAT -> {
+                val selected by AppSettings.downloadFormat.collectAsStateWithLifecycle()
+                ChoiceGroup(
+                    options = DownloadFormat.entries,
+                    selected = selected,
+                    label = { it.localizedLabel() },
+                    detail = { it.localizedDetail() },
+                    footer = stringResource(R.string.download_format_footer),
+                ) { format ->
+                    AppSettings.setDownloadFormat(format)
+                    onChosen()
+                }
+            }
+
+            SettingsChoiceKind.DOWNLOAD_SOUND_STYLE -> {
+                val selected by AppSettings.downloadSoundStyle.collectAsStateWithLifecycle()
+                ChoiceGroup(
+                    options = VarispeedPreset.SOUND_STYLES,
+                    selected = selected,
+                    label = { it.soundStyleTitle() },
+                    detail = { it.soundStyleDescription() },
+                    footer = stringResource(R.string.download_sound_style_footer),
+                ) { style ->
+                    AppSettings.setDownloadSoundStyle(style)
                     onChosen()
                 }
             }

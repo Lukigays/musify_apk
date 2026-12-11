@@ -1676,4 +1676,20 @@
     <string name="melody_cache_clear_title">Clear learned melodies</string>
     <string name="melody_cache_count">%1$d learned melodies cached offline</string>
     <string name="melody_cache_cleared">Learned melody cache cleared</string>
+    <string name="converting">Converting audio…</string>
+    <string name="download_format_style_action">Download format / style…</string>
+    <string name="download_options_title">Download audio</string>
+    <string name="download_format">Output format</string>
+    <string name="download_sound_style">Download sound style</string>
+    <string name="download_format_original">Original</string>
+    <string name="download_format_original_detail">Keep source stream as-is</string>
+    <string name="download_format_mp3_detail">320 kbps · Universal compatibility</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · Compact high quality</string>
+    <string name="download_format_flac_detail">Lossless FLAC · Larger file size</string>
+    <string name="download_format_wav_detail">Uncompressed 16-bit PCM WAV</string>
+    <string name="download_original_with_style_note">Saves as M4A (256 kbps AAC) with sound style applied</string>
+    <string name="download_ask_every_time">Ask before downloading</string>
+    <string name="download_ask_every_time_subtitle">Choose format and sound style each time you download</string>
+    <string name="download_format_footer">Downloaded tracks convert offline in MP3, M4A, FLAC, or WAV. MP3, M4A, and FLAC include tags and artwork.</string>
+    <string name="download_sound_style_footer">Renders speed, reverb, 8D spatial, Lo-fi, or Concert directly into downloaded files.</string>
 </resources>

@@ -1541,4 +1541,20 @@
     <string name="sound_style_concert">音乐厅</string>
     <string name="sound_style_concert_desc">宛如置身大型礼堂</string>
     <string name="sound_style_custom">自定义</string>
+    <string name="converting">正在转换音频…</string>
+    <string name="download_format_style_action">下载格式 / 音效风格…</string>
+    <string name="download_options_title">下载音频</string>
+    <string name="download_format">输出格式</string>
+    <string name="download_sound_style">下载音效风格</string>
+    <string name="download_format_original">原始格式</string>
+    <string name="download_format_original_detail">保留原始音频流不变</string>
+    <string name="download_format_mp3_detail">320 kbps · 广泛兼容</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · 体积小巧高音质</string>
+    <string name="download_format_flac_detail">无损 FLAC · 文件较大</string>
+    <string name="download_format_wav_detail">未压缩 16-bit PCM WAV</string>
+    <string name="download_original_with_style_note">应用音效风格时将保存为 M4A (256 kbps AAC)</string>
+    <string name="download_ask_every_time">下载前询问</string>
+    <string name="download_ask_every_time_subtitle">每次下载时选择输出格式与音效风格</string>
+    <string name="download_format_footer">已下载曲目可离线转换为 MP3、M4A、FLAC 或 WAV。MP3、M4A 与 FLAC 包含标签和封面。</string>
+    <string name="download_sound_style_footer">将变速、混响、8D 环绕、Lo-fi 或 Concert 效果直接渲染进下载文件中。</string>
 </resources>

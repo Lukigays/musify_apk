@@ -1565,4 +1565,20 @@
     <string name="sound_style_concert">कॉन्सर्ट</string>
     <string name="sound_style_concert_desc">बड़े हॉल जैसा साउंड</string>
     <string name="sound_style_custom">कस्टम</string>
+    <string name="converting">ऑडियो कन्वर्ट हो रहा है…</string>
+    <string name="download_format_style_action">फ़ॉर्मैट / स्टाइल डाउनलोड करें…</string>
+    <string name="download_options_title">ऑडियो डाउनलोड करें</string>
+    <string name="download_format">आउटपुट फ़ॉर्मैट</string>
+    <string name="download_sound_style">डाउनलोड साउंड स्टाइल</string>
+    <string name="download_format_original">मूल</string>
+    <string name="download_format_original_detail">स्रोत स्ट्रीम को जैसा है वैसा रखें</string>
+    <string name="download_format_mp3_detail">320 kbps · सर्वत्र संगत</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · कॉम्पैक्ट उच्च गुणवत्ता</string>
+    <string name="download_format_flac_detail">लॉसलेस FLAC · बड़ी फ़ाइल</string>
+    <string name="download_format_wav_detail">बिना संपीड़न 16-बिट PCM WAV</string>
+    <string name="download_original_with_style_note">साउंड स्टाइल के साथ M4A (256 kbps AAC) में सहेजा जाएगा</string>
+    <string name="download_ask_every_time">डाउनलोड करने से पहले पूछें</string>
+    <string name="download_ask_every_time_subtitle">हर डाउनलोड पर फ़ॉर्मैट और साउंड स्टाइल चुनें</string>
+    <string name="download_format_footer">डाउनलोड किए गए ट्रैक ऑफ़लाइन MP3, M4A, FLAC या WAV में बदलते हैं। MP3, M4A और FLAC में टैग व कवर शामिल हैं।</string>
+    <string name="download_sound_style_footer">स्पीड, रीवरब, 8D स्पैटियल, Lo-fi या Concert सीधे डाउनलोड की गई फ़ाइल में लागू होता है।</string>
 </resources>

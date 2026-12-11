@@ -1541,4 +1541,20 @@
     <string name="sound_style_concert">Hòa nhạc</string>
     <string name="sound_style_concert_desc">Nghe như trong khán phòng lớn</string>
     <string name="sound_style_custom">Tùy chỉnh</string>
+    <string name="converting">Đang chuyển đổi âm thanh…</string>
+    <string name="download_format_style_action">Tải định dạng / phong cách…</string>
+    <string name="download_options_title">Tải âm thanh</string>
+    <string name="download_format">Định dạng tệp</string>
+    <string name="download_sound_style">Phong cách âm thanh tải về</string>
+    <string name="download_format_original">Gốc</string>
+    <string name="download_format_original_detail">Giữ nguyên luồng âm thanh gốc</string>
+    <string name="download_format_mp3_detail">320 kbps · Tương thích mọi thiết bị</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · Gọn nhẹ, chất lượng cao</string>
+    <string name="download_format_flac_detail">FLAC không nén mất dữ liệu · Tệp lớn hơn</string>
+    <string name="download_format_wav_detail">PCM WAV 16-bit không nén</string>
+    <string name="download_original_with_style_note">Lưu dưới dạng M4A (256 kbps AAC) kèm phong cách âm thanh</string>
+    <string name="download_ask_every_time">Hỏi trước khi tải xuống</string>
+    <string name="download_ask_every_time_subtitle">Chọn định dạng và phong cách mỗi lần tải</string>
+    <string name="download_format_footer">Bài hát tải về được chuyển đổi ngoại tuyến sang MP3, M4A, FLAC hoặc WAV. MP3, M4A và FLAC giữ thẻ và ảnh bìa.</string>
+    <string name="download_sound_style_footer">Áp dụng tốc độ, vang, không gian 8D, Lo-fi hoặc Concert trực tiếp vào tệp tải về.</string>
 </resources>

@@ -1541,4 +1541,20 @@
     <string name="sound_style_concert">コンサート</string>
     <string name="sound_style_concert_desc">大きなホールのような響き</string>
     <string name="sound_style_custom">カスタム</string>
+    <string name="converting">音声を変換中…</string>
+    <string name="download_format_style_action">形式 / サウンドスタイルを選択してダウンロード…</string>
+    <string name="download_options_title">オーディオをダウンロード</string>
+    <string name="download_format">出力形式</string>
+    <string name="download_sound_style">ダウンロード時のサウンドスタイル</string>
+    <string name="download_format_original">オリジナル</string>
+    <string name="download_format_original_detail">元のストリームをそのまま保存</string>
+    <string name="download_format_mp3_detail">320 kbps · 高い互換性</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · 高音質でコンパクト</string>
+    <string name="download_format_flac_detail">ロスレス FLAC · ファイルサイズ大</string>
+    <string name="download_format_wav_detail">非圧縮 16-bit PCM WAV</string>
+    <string name="download_original_with_style_note">サウンドスタイル適用時は M4A (256 kbps AAC) で保存</string>
+    <string name="download_ask_every_time">ダウンロード前に確認する</string>
+    <string name="download_ask_every_time_subtitle">ダウンロードごとに出力形式とサウンドスタイルを選択</string>
+    <string name="download_format_footer">ダウンロードした曲はオフラインで MP3・M4A・FLAC・WAV に変換されます。MP3・M4A・FLAC にはタグとアートワークが付きます。</string>
+    <string name="download_sound_style_footer">速度・リバーブ・8D・Lo-fi・Concert をダウンロードファイルに直接レンダリングします。</string>
 </resources>

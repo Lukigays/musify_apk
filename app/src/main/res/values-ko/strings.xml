@@ -1578,4 +1578,20 @@
     <string name="sound_style_concert">콘서트</string>
     <string name="sound_style_concert_desc">넓은 홀 같은 사운드</string>
     <string name="sound_style_custom">사용자 지정</string>
+    <string name="converting">오디오 변환 중…</string>
+    <string name="download_format_style_action">형식 / 사운드 스타일 다운로드…</string>
+    <string name="download_options_title">오디오 다운로드</string>
+    <string name="download_format">출력 형식</string>
+    <string name="download_sound_style">다운로드 사운드 스타일</string>
+    <string name="download_format_original">원본</string>
+    <string name="download_format_original_detail">원본 스트림 그대로 저장</string>
+    <string name="download_format_mp3_detail">320 kbps · 범용 호환성</string>
+    <string name="download_format_m4a_detail">256 kbps AAC · 작고 고음질</string>
+    <string name="download_format_flac_detail">무손실 FLAC · 파일 크기 큼</string>
+    <string name="download_format_wav_detail">무압축 16비트 PCM WAV</string>
+    <string name="download_original_with_style_note">사운드 스타일이 적용된 M4A (256 kbps AAC)로 저장됩니다</string>
+    <string name="download_ask_every_time">다운로드 전 묻기</string>
+    <string name="download_ask_every_time_subtitle">다운로드할 때마다 형식과 사운드 스타일 선택</string>
+    <string name="download_format_footer">다운로드한 트랙은 오프라인으로 MP3, M4A, FLAC 또는 WAV로 변환됩니다. MP3, M4A, FLAC에는 태그와 앨범 아트가 포함됩니다.</string>
+    <string name="download_sound_style_footer">속도, 리버브, 8D 공간 음향, Lo-fi 또는 Concert 효과를 다운로드 파일에 직접 렌더링합니다.</string>
 </resources>
