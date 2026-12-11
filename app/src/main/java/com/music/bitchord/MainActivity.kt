@@ -104,12 +104,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -2313,48 +2315,12 @@ private fun BitChordApp(
     }
 
     // ---- Downloads ----
-    // Two permissions, and never both on one device: writing to the shared
-    // Music folder needs storage access below API 29 and none at all from
-    // 29 on, where MediaStore grants an app its own rows; notifications are
-    // only asked for from API 33. So the branches below are mutually exclusive
-    // by SDK level, and nothing here can stack two dialogs on each other.
-    var downloadPending by remember { mutableStateOf<List<Song>>(emptyList()) }
-    /**
-     * What the pending batch was asked for as, held alongside it for the same
-     * reason: the storage-permission dialog is a round trip through another
-     * process, and the release has to survive it or a whole album granted
-     * permission arrives as forty loose tracks.
-     */
-    var downloadPendingFrom by remember { mutableStateOf<DownloadTarget?>(null) }
-    var downloadPendingOptions by remember { mutableStateOf<DownloadOptions?>(null) }
-    var pendingDownloadDialog by remember {
-        mutableStateOf<Triple<List<Song>, List<Song>, DownloadTarget?>?>(null)
-    }
-    val notifyPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { /* Refusing costs the progress notification, not the download. */ }
-    val storagePermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        val songs = downloadPending
-        val from = downloadPendingFrom
-        val options = downloadPendingOptions ?: DownloadOptions()
-        downloadPending = emptyList()
-        downloadPendingFrom = null
-        downloadPendingOptions = null
-        when {
-            songs.isEmpty() -> Unit
-            granted -> {
-                songs.forEach { Downloads.enqueue(context, it, from?.title, options) }
-                if (from != null) Downloads.markRequested(from.id, songs.map { it.videoId })
-            }
-            // The one case where refusing is fatal: below API 29 there is no
-            // other way to reach the Music folder.
-            else -> Toast
-                .makeText(context, context.getString(R.string.storage_required_save), Toast.LENGTH_SHORT)
-                .show()
-        }
-    }
+    val downloadCoordinator = rememberDownloadCoordinator(
+        context = context,
+        scope = scope,
+        onAddonLeftOut = { addon, why -> addonLeftOutOfDownload = addon to why },
+    )
+    val startDownload = downloadCoordinator.startDownload
     val mediaPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -2416,106 +2382,6 @@ private fun BitChordApp(
                 subtitle = item.subtitle,
                 thumbnailUrl = item.thumbnailUrl,
             )
-        }
-    }
-    // Takes a list so a single tap on an album/playlist header can queue the
-    // whole thing — the permission dance only needs to happen once for the
-    // batch, not once per track.
-    //
-    // [from] is what the list *is*, when it is a release rather than a
-    // selection: an album or a playlist. It is recorded whole, so the Downloads
-    // page can offer the thing that was tapped back rather than the forty rows
-    // it decomposed into — see [Downloads.rememberCollection]. Null for a single
-    // track, which is not a release however many of them are asked for one at a
-    // time.
-    val executeDownload: (List<Song>, List<Song>, DownloadTarget?, DownloadOptions) -> Unit =
-        { requested, songs, from, options ->
-            val converting = AudioDownloadConverter.resolveTargetFormat(
-                options.format,
-                options.soundStyle,
-            ) != DownloadFormat.ORIGINAL
-            val blocked = songs.isNotEmpty() && !AppSettings.downloadsAllowedNow &&
-                songs.none { Downloads.servableFromCache(it.videoId, converting) }
-            if (songs.isNotEmpty() && !blocked) {
-                val needsStorage = AppSettings.exportDownloads.value && DownloadStore.needsLegacyPermission() &&
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    ) != PackageManager.PERMISSION_GRANTED
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.POST_NOTIFICATIONS,
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-
-                if (needsStorage) {
-                    downloadPending = songs
-                    downloadPendingFrom = from
-                    downloadPendingOptions = options
-                    storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                } else {
-                    songs.forEach { Downloads.enqueue(context, it, from?.title, options) }
-                    if (from != null) Downloads.markRequested(from.id, songs.map { it.videoId })
-                }
-                if (!songs.all { Downloads.servableFromCache(it.videoId, converting) }) {
-                    SourceRegistry.addonsLeftOutOfDownloads()
-                        .firstOrNull { (config, why) -> explainedDownloadExclusions.add("${config.id}:$why") }
-                        ?.let { (config, why) -> addonLeftOutOfDownload = config.displayName to why }
-                }
-            }
-            if (from != null && !blocked) {
-                Downloads.rememberCollection(from, requested)
-                if (!from.thumbnailUrl.isNullOrBlank()) {
-                    scope.launch(Dispatchers.IO) {
-                        MediaTagger.cacheArtwork(context.applicationContext, from.thumbnailUrl)
-                            ?.let { Downloads.rememberCollectionArtwork(from.id, it) }
-                    }
-                }
-            }
-            when {
-                blocked -> Toast.makeText(
-                    context,
-                    context.getString(R.string.wifi_only_download_refusal),
-                    Toast.LENGTH_LONG,
-                ).show()
-                requested.size > 1 -> {
-                    val message = if (songs.isEmpty()) {
-                        context.getString(R.string.already_downloaded)
-                    } else {
-                        context.resources.getQuantityString(
-                            R.plurals.downloading_song_count,
-                            songs.size,
-                            songs.size,
-                        )
-                    }
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
-    val startDownload: (List<Song>, DownloadTarget?) -> Unit = { requested, from ->
-        val saved = Downloads.saved.value
-        val active = Downloads.active.value
-        val redownloadSingle = requested.size == 1 &&
-            requested[0].videoId in saved &&
-            active[requested[0].videoId] !is DownloadState.Failed
-        val songs = (if (redownloadSingle) requested else requested.filter { it.videoId !in saved })
-            .map { song ->
-                val cover = from?.thumbnailUrl
-                if (song.thumbnailUrl.isNullOrBlank() && !cover.isNullOrBlank()) {
-                    song.copy(thumbnailUrl = cover)
-                } else {
-                    song
-                }
-            }
-        if (songs.isNotEmpty() && (AppSettings.askDownloadOptions.value || redownloadSingle)) {
-            pendingDownloadDialog = Triple(requested, songs, from)
-        } else {
-            executeDownload(requested, songs, from, DownloadOptions())
         }
     }
     // The Cached songs folder's download buttons. The song cache already holds
@@ -3086,7 +2952,7 @@ private fun BitChordApp(
         BackHandler(enabled = editingPartyServer) { editingPartyServer = false }
         BackHandler(enabled = editingSignatureApi) { editingSignatureApi = false }
         BackHandler(enabled = showSongSearch) { showSongSearch = false }
-        BackHandler(enabled = pendingDownloadDialog != null) { pendingDownloadDialog = null }
+        BackHandler(enabled = downloadCoordinator.hasPendingDialog) { downloadCoordinator.dismissDialog() }
 
         // On a tablet the page and the player stand side by side rather than
         // one over the other: everything a phone stacks in a single column —
@@ -6055,31 +5921,10 @@ private fun BitChordApp(
             )
         }
 
-        pendingDownloadDialog?.let { (requested, songs, from) ->
-            BackHandler { pendingDownloadDialog = null }
-            val currentFormat by AppSettings.downloadFormat.collectAsStateWithLifecycle()
-            val currentStyle by AppSettings.downloadSoundStyle.collectAsStateWithLifecycle()
-            val askAgain by AppSettings.askDownloadOptions.collectAsStateWithLifecycle()
-            val title = from?.title ?: songs.firstOrNull()?.let { s ->
-                if (s.artist.isNotBlank()) "${s.artist} – ${s.title}" else s.title
-            }.orEmpty()
-            DownloadOptionsDialog(
-                targetTitle = title,
-                trackCount = songs.size,
-                hazeState = hazeState,
-                initialFormat = currentFormat,
-                initialStyle = currentStyle,
-                initialAskEveryTime = askAgain,
-                onDismiss = { pendingDownloadDialog = null },
-                onConfirm = { chosenFormat, chosenStyle, askNext ->
-                    AppSettings.setDownloadFormat(chosenFormat)
-                    AppSettings.setDownloadSoundStyle(chosenStyle)
-                    AppSettings.setAskDownloadOptions(askNext)
-                    pendingDownloadDialog = null
-                    executeDownload(requested, songs, from, DownloadOptions(chosenFormat, chosenStyle))
-                },
-            )
-        }
+        DownloadOptionsOverlay(
+            coordinator = downloadCoordinator,
+            hazeState = hazeState,
+        )
 
         if (songSortMenuOpen) {
             BackHandler { songSortMenuOpen = false }
@@ -6511,6 +6356,201 @@ private fun BitChordApp(
             )
         }
 
+    }
+}
+
+private data class PendingDownloadDialogRequest(
+    val requested: List<Song>,
+    val songs: List<Song>,
+    val from: DownloadTarget?,
+)
+
+private class DownloadCoordinator(
+    val startDownload: (List<Song>, DownloadTarget?) -> Unit,
+    val executeDownload: (List<Song>, List<Song>, DownloadTarget?, DownloadOptions) -> Unit,
+    val pendingDialog: State<PendingDownloadDialogRequest?>,
+    val dismissDialog: () -> Unit,
+) {
+    val hasPendingDialog: Boolean
+        get() = pendingDialog.value != null
+}
+
+@Composable
+private fun rememberDownloadCoordinator(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onAddonLeftOut: (String, SourceRegistry.DownloadExclusion) -> Unit,
+): DownloadCoordinator {
+    var downloadPending by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var downloadPendingFrom by remember { mutableStateOf<DownloadTarget?>(null) }
+    var downloadPendingOptions by remember { mutableStateOf<DownloadOptions?>(null) }
+    val pendingDialogState = remember { mutableStateOf<PendingDownloadDialogRequest?>(null) }
+    val currentOnAddonLeftOut by rememberUpdatedState(onAddonLeftOut)
+
+    val notifyPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Refusing costs the progress notification, not the download. */ }
+
+    val storagePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val songs = downloadPending
+        val from = downloadPendingFrom
+        val options = downloadPendingOptions ?: DownloadOptions()
+        downloadPending = emptyList()
+        downloadPendingFrom = null
+        downloadPendingOptions = null
+        when {
+            songs.isEmpty() -> Unit
+            granted -> {
+                songs.forEach { Downloads.enqueue(context, it, from?.title, options) }
+                if (from != null) Downloads.markRequested(from.id, songs.map { it.videoId })
+            }
+            else -> Toast
+                .makeText(context, context.getString(R.string.storage_required_save), Toast.LENGTH_SHORT)
+                .show()
+        }
+    }
+
+    val executeDownload: (List<Song>, List<Song>, DownloadTarget?, DownloadOptions) -> Unit =
+        remember(context, scope, notifyPermission, storagePermission) {
+            { requested, songs, from, options ->
+                val converting = AudioDownloadConverter.resolveTargetFormat(
+                    options.format,
+                    options.soundStyle,
+                ) != DownloadFormat.ORIGINAL
+                val blocked = songs.isNotEmpty() && !AppSettings.downloadsAllowedNow &&
+                    songs.none { Downloads.servableFromCache(it.videoId, converting) }
+                if (songs.isNotEmpty() && !blocked) {
+                    val needsStorage = AppSettings.exportDownloads.value && DownloadStore.needsLegacyPermission() &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                        ) != PackageManager.PERMISSION_GRANTED
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+
+                    if (needsStorage) {
+                        downloadPending = songs
+                        downloadPendingFrom = from
+                        downloadPendingOptions = options
+                        storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    } else {
+                        songs.forEach { Downloads.enqueue(context, it, from?.title, options) }
+                        if (from != null) Downloads.markRequested(from.id, songs.map { it.videoId })
+                    }
+                    if (!songs.all { Downloads.servableFromCache(it.videoId, converting) }) {
+                        SourceRegistry.addonsLeftOutOfDownloads()
+                            .firstOrNull { (config, why) -> explainedDownloadExclusions.add("${config.id}:$why") }
+                            ?.let { (config, why) -> currentOnAddonLeftOut(config.displayName, why) }
+                    }
+                }
+                if (from != null && !blocked) {
+                    Downloads.rememberCollection(from, requested)
+                    if (!from.thumbnailUrl.isNullOrBlank()) {
+                        scope.launch(Dispatchers.IO) {
+                            MediaTagger.cacheArtwork(context.applicationContext, from.thumbnailUrl)
+                                ?.let { Downloads.rememberCollectionArtwork(from.id, it) }
+                        }
+                    }
+                }
+                when {
+                    blocked -> Toast.makeText(
+                        context,
+                        context.getString(R.string.wifi_only_download_refusal),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    requested.size > 1 -> {
+                        val message = if (songs.isEmpty()) {
+                            context.getString(R.string.already_downloaded)
+                        } else {
+                            context.resources.getQuantityString(
+                                R.plurals.downloading_song_count,
+                                songs.size,
+                                songs.size,
+                            )
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+
+    val startDownload: (List<Song>, DownloadTarget?) -> Unit = remember(executeDownload) {
+        { requested, from ->
+            val saved = Downloads.saved.value
+            val active = Downloads.active.value
+            val redownloadSingle = requested.size == 1 &&
+                requested[0].videoId in saved &&
+                active[requested[0].videoId] !is DownloadState.Failed
+            val songs = (if (redownloadSingle) requested else requested.filter { it.videoId !in saved })
+                .map { song ->
+                    val cover = from?.thumbnailUrl
+                    if (song.thumbnailUrl.isNullOrBlank() && !cover.isNullOrBlank()) {
+                        song.copy(thumbnailUrl = cover)
+                    } else {
+                        song
+                    }
+                }
+            if (songs.isNotEmpty() && (AppSettings.askDownloadOptions.value || redownloadSingle)) {
+                pendingDialogState.value = PendingDownloadDialogRequest(requested, songs, from)
+            } else {
+                executeDownload(requested, songs, from, DownloadOptions())
+            }
+        }
+    }
+
+    return remember(startDownload, executeDownload, pendingDialogState) {
+        DownloadCoordinator(
+            startDownload = startDownload,
+            executeDownload = executeDownload,
+            pendingDialog = pendingDialogState,
+            dismissDialog = { pendingDialogState.value = null },
+        )
+    }
+}
+
+@Composable
+private fun DownloadOptionsOverlay(
+    coordinator: DownloadCoordinator,
+    hazeState: HazeState,
+) {
+    coordinator.pendingDialog.value?.let { req ->
+        BackHandler { coordinator.dismissDialog() }
+        val currentFormat by AppSettings.downloadFormat.collectAsStateWithLifecycle()
+        val currentStyle by AppSettings.downloadSoundStyle.collectAsStateWithLifecycle()
+        val askAgain by AppSettings.askDownloadOptions.collectAsStateWithLifecycle()
+        val title = req.from?.title ?: req.songs.firstOrNull()?.let { s ->
+            if (s.artist.isNotBlank()) "${s.artist} – ${s.title}" else s.title
+        }.orEmpty()
+        DownloadOptionsDialog(
+            targetTitle = title,
+            trackCount = req.songs.size,
+            hazeState = hazeState,
+            initialFormat = currentFormat,
+            initialStyle = currentStyle,
+            initialAskEveryTime = askAgain,
+            onDismiss = coordinator.dismissDialog,
+            onConfirm = { chosenFormat, chosenStyle, askNext ->
+                AppSettings.setDownloadFormat(chosenFormat)
+                AppSettings.setDownloadSoundStyle(chosenStyle)
+                AppSettings.setAskDownloadOptions(askNext)
+                coordinator.dismissDialog()
+                coordinator.executeDownload(
+                    req.requested,
+                    req.songs,
+                    req.from,
+                    DownloadOptions(chosenFormat, chosenStyle),
+                )
+            },
+        )
     }
 }
 
