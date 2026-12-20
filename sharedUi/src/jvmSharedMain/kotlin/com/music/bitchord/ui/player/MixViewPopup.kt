@@ -17,7 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachPointerGesture
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -121,7 +121,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -976,7 +975,7 @@ private fun FullTrackPositionRail(
                 .weight(1f)
                 .height(22.dp)
                 .pointerInput(Unit) {
-                    awaitEachPointerGesture {
+                    awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         fun dispatch(pxX: Float) {
                             val w = size.width.toFloat().coerceAtLeast(1f)
@@ -1194,7 +1193,7 @@ private fun InteractiveMixDecks(
                         val hitR = 24.dp.toPx()
                         val seamY = (topDeckPx + deckHeightPx + bottomDeckPx) / 2f
                         val touchSlop = viewConfiguration.touchSlop
-                        awaitEachPointerGesture {
+                        awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var curveTarget: Pair<Boolean, Int>? = null
                             if (currentShowCurveHandles) {
