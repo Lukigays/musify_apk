@@ -237,9 +237,15 @@
     <string name="mix_fx_lowpass">Low-pass filter</string>
     <string name="mix_fx_highpass">High-pass filter</string>
     <string name="mix_fx_echo">Echo out</string>
-    <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
+    <string name="mix_drag_hint">גרור את פסי המיקום או צורות הגל לאורך כל השיר · גרור נקודות עקומה</string>
     <string name="search_a_song">חיפוש שיר</string>
     <string name="search_a_song_subtitle">השמיעו מוזיקה, זמזמו, שרקו או שירו כ-10–15 שניות</string>
     <string name="sound_style">סגנון שמע</string>
     <string name="sound_style_normal">רגיל</string>
+    <string name="mix_snap_beat">הצמד לקצב</string>
+    <string name="mix_queue_automix_next">AutoMix הבא</string>
+    <string name="mix_queue_edit">ערוך</string>
+    <string name="mix_queue_auto">אוטומטי</string>
+    <string name="mix_deck_out_label">OUT</string>
+    <string name="mix_deck_in_label">IN</string>
 </resources>

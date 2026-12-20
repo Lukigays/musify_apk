@@ -6,6 +6,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 /** High-level quick transition style presets modeled after DJ / Spotify Mix workflows. */
 @Serializable
@@ -328,3 +329,90 @@ fun sortSongsByCamelot(songs: List<Song>, analysisLookup: (Song) -> TrackAnalysi
     }
     return (ordered + unmeasured).map { it.song }
 }
+
+/**
+ * Full-track offset bounds for manual AutoMix position editing so users can drag outgoing/incoming
+ * decks freely across the whole song (not just +/-18s around the auto anchor).
+ */
+data class MixPositionBounds(
+    val anchorOutStartSec: Double,
+    val anchorInStartSec: Double,
+    val spanSec: Double,
+    val maxOutStartSec: Double,
+    val maxInStartSec: Double,
+    val minOutOffsetSec: Double,
+    val maxOutOffsetSec: Double,
+    val minInOffsetSec: Double,
+    val maxInOffsetSec: Double,
+)
+
+/**
+ * Normalizes the automatic anchor when [TransitionPlanner] fell back to `0.0` or `outDurationSec`
+ * due to speech/live/short-track guards so manual positioning starts at a sane near-end cue.
+ */
+fun resolveBaseTransitionAnchor(
+    planBlocked: Boolean,
+    planTransitionStartSec: Double,
+    outDurationSec: Double,
+    spanSec: Double,
+): Double {
+    val safeOutDur = outDurationSec.coerceAtLeast(4.0)
+    val safeSpan = spanSec.coerceIn(2.0, (safeOutDur * 0.45).coerceAtLeast(2.0))
+    val maxStart = (safeOutDur - safeSpan - 0.2).coerceAtLeast(0.5)
+    return if (!planBlocked && planTransitionStartSec in 0.5..maxStart) {
+        planTransitionStartSec
+    } else {
+        (safeOutDur - safeSpan - 2.0).coerceIn(0.5.coerceAtMost(maxStart), maxStart)
+    }
+}
+
+/**
+ * Computes offset limits allowing outgoing blend start across `0.5 .. (outDurationSec - spanSec - 0.2)`
+ * and incoming cue across `0.0 .. (inDurationSec - spanSec * tempoRatio - 0.2)`.
+ */
+fun computeMixPositionBounds(
+    outDurationSec: Double,
+    inDurationSec: Double,
+    anchorOutStartSec: Double,
+    anchorInStartSec: Double,
+    spanSec: Double,
+    tempoRatio: Double = 1.0,
+): MixPositionBounds {
+    val safeOutDur = outDurationSec.coerceAtLeast(4.0)
+    val safeInDur = inDurationSec.coerceAtLeast(4.0)
+    val safeRatio = tempoRatio.takeIf { it > 0.5 } ?: 1.0
+    val safeSpan = spanSec.coerceIn(1.5, (safeOutDur - 0.7).coerceAtLeast(1.5))
+    val minOutStart = 0.5.coerceAtMost((safeOutDur - safeSpan - 0.2).coerceAtLeast(0.5))
+    val maxOutStart = (safeOutDur - safeSpan - 0.2).coerceAtLeast(minOutStart)
+    val clampedAnchorOut = anchorOutStartSec.coerceIn(minOutStart, maxOutStart)
+    val inSpan = (safeSpan * safeRatio).coerceAtMost((safeInDur - 0.2).coerceAtLeast(1.0))
+    val maxInStart = (safeInDur - inSpan - 0.2).coerceAtLeast(0.0)
+    val clampedAnchorIn = anchorInStartSec.coerceIn(0.0, maxInStart)
+    return MixPositionBounds(
+        anchorOutStartSec = clampedAnchorOut,
+        anchorInStartSec = clampedAnchorIn,
+        spanSec = safeSpan,
+        maxOutStartSec = maxOutStart,
+        maxInStartSec = maxInStart,
+        minOutOffsetSec = minOutStart - clampedAnchorOut,
+        maxOutOffsetSec = maxOutStart - clampedAnchorOut,
+        minInOffsetSec = -clampedAnchorIn,
+        maxInOffsetSec = maxInStart - clampedAnchorIn,
+    )
+}
+
+/** Snaps a candidate offset onto the nearest musical beat relative to [anchorStartSec], clamped to `[minOffset..maxOffset]`. */
+fun snapOffsetToBeat(
+    anchorStartSec: Double,
+    candidateOffsetSec: Double,
+    beatSec: Double,
+    minOffsetSec: Double,
+    maxOffsetSec: Double,
+): Double {
+    val clamped = candidateOffsetSec.coerceIn(minOffsetSec, maxOffsetSec)
+    if (beatSec <= 0.05) return clamped
+    val absolute = anchorStartSec + clamped
+    val snapped = ((absolute / beatSec).roundToLong()) * beatSec
+    return (snapped - anchorStartSec).coerceIn(minOffsetSec, maxOffsetSec)
+}
+

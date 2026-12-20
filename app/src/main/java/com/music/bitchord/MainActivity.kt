@@ -347,6 +347,7 @@ import com.music.bitchord.ui.player.rememberMiniAutoMixArtwork
 import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
 import com.music.bitchord.ui.player.MixViewRequest
+import com.music.bitchord.ui.player.PairMixEditorOpener
 import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.PlayerSheetMotion
 import androidx.compose.ui.geometry.Offset
@@ -4985,11 +4986,33 @@ private fun BitChordApp(
                     null
                 },
                 // The popup lives in the player, so the menu only has to close
-                // and ask for it; it lays the next transition out on its own.
-                onAutomixOverview = if (fromPlayer && !fromQueue && automixOn) {
-                    {
-                        songActions = null
-                        MixViewRequest.open = true
+                // and ask for it; when opened from Queue, launch the pair editor
+                // for that queued song's transition directly over the player.
+                onAutomixOverview = if (fromPlayer && automixOn && !song.isVideoOrigin) {
+                    if (!fromQueue) {
+                        {
+                            songActions = null
+                            MixViewRequest.open = true
+                        }
+                    } else {
+                        val queueList = player.queue
+                        val targetIdx = queueList.indexOfFirst {
+                            (song.queueEntryId != null && it.queueEntryId == song.queueEntryId) ||
+                                it.videoId == song.videoId
+                        }
+                        val pair = when {
+                            targetIdx > 0 && !queueList[targetIdx - 1].isVideoOrigin ->
+                                queueList[targetIdx - 1] to queueList[targetIdx]
+                            targetIdx >= 0 && targetIdx + 1 < queueList.size && !queueList[targetIdx + 1].isVideoOrigin ->
+                                queueList[targetIdx] to queueList[targetIdx + 1]
+                            else -> null
+                        }
+                        pair?.let { (outSong, inSong) ->
+                            {
+                                songActions = null
+                                PairMixEditorOpener.openPair(context, outSong, inSong, fromPlayer = true)
+                            }
+                        }
                     }
                 } else {
                     null

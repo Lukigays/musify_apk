@@ -237,9 +237,15 @@
     <string name="mix_fx_lowpass">Low-pass filter</string>
     <string name="mix_fx_highpass">High-pass filter</string>
     <string name="mix_fx_echo">Echo out</string>
-    <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
+    <string name="mix_drag_hint">Двигайте полосы позиции или волны по всему треку · Двигайте точки кривой</string>
     <string name="search_a_song">Найти песню</string>
     <string name="search_a_song_subtitle">Включите трек, напойте, насвистите или спойте ~10–15 с</string>
     <string name="sound_style">Стиль звука</string>
     <string name="sound_style_normal">Обычный</string>
+    <string name="mix_snap_beat">К биту</string>
+    <string name="mix_queue_automix_next">След. AutoMix</string>
+    <string name="mix_queue_edit">Изм.</string>
+    <string name="mix_queue_auto">Авто</string>
+    <string name="mix_deck_out_label">OUT</string>
+    <string name="mix_deck_in_label">IN</string>
 </resources>

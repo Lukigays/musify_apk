@@ -323,11 +323,34 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override val transitionPreviewProgress: StateFlow<Float>
         get() = TransitionPreviewPlayer.progress
 
+    override val customMixTransitions: StateFlow<Map<String, CustomTransitionSpec>> =
+        CustomMixStore.state
+            .map { it.transitions }
+            .stateIn(scope, SharingStarted.Eagerly, CustomMixStore.state.value.transitions)
+
     override fun saveCustomTransition(spec: CustomTransitionSpec) =
         CustomMixStore.saveTransition(spec)
 
     override fun resetCustomTransition(outId: String, inId: String) =
         CustomMixStore.resetTransition(outId, inId)
+
+    override fun openPairMixEditor(outSong: Song, inSong: Song, fromPlayer: Boolean) =
+        PairMixEditorOpener.openPair(app, outSong, inSong, fromPlayer = fromPlayer)
+
+    override suspend fun loadMixWaveSlice(
+        videoId: String,
+        sourceUri: String,
+        durationMs: Long,
+        fromSec: Double,
+        toSec: Double,
+    ): MixWaveSlice? = PairMixEditorOpener.loadWaveSlice(
+        context = app,
+        videoId = videoId,
+        sourceUri = sourceUri,
+        durationMs = durationMs,
+        fromSec = fromSec,
+        toSec = toSec,
+    )
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun toggleTransitionPreview(

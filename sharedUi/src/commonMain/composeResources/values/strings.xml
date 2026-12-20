@@ -319,9 +319,15 @@
     <string name="mix_fx_lowpass">Low-pass filter</string>
     <string name="mix_fx_highpass">High-pass filter</string>
     <string name="mix_fx_echo">Echo out</string>
-    <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
+    <string name="mix_drag_hint">Drag position bars or waveforms across full tracks · Drag curve dots</string>
     <string name="search_a_song">Search a song</string>
     <string name="search_a_song_subtitle">Play music, hum, whistle, or sing for ~10–15s</string>
     <string name="sound_style">Sound style</string>
     <string name="sound_style_normal">Normal</string>
+    <string name="mix_snap_beat">Beat snap</string>
+    <string name="mix_queue_automix_next">Next AutoMix</string>
+    <string name="mix_queue_edit">Edit</string>
+    <string name="mix_queue_auto">Auto</string>
+    <string name="mix_deck_out_label">OUT</string>
+    <string name="mix_deck_in_label">IN</string>
 </resources>

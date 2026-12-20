@@ -17,8 +17,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachPointerGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +59,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -97,7 +99,9 @@ import com.music.bitchord.playback.smart.MixEqMode
 import com.music.bitchord.playback.smart.MixPreset
 import com.music.bitchord.playback.smart.MixVolumeCurve
 import com.music.bitchord.playback.smart.bassSwapFractionFor
+import com.music.bitchord.playback.smart.computeMixPositionBounds
 import com.music.bitchord.playback.smart.sampleCurveArray
+import com.music.bitchord.playback.smart.snapOffsetToBeat
 import com.music.bitchord.playback.smart.withAppliedMixPreset
 import com.music.bitchord.playback.smart.withAppliedVolumeCurve
 import com.music.bitchord.sharedui.resources.*
@@ -201,6 +205,11 @@ internal fun MixViewPopup(
     var edited by remember(pairKey, baseView.customSpec?.updatedAtMs) { mutableStateOf(false) }
     var activeDrawer by remember(pairKey) { mutableStateOf(MixToolDrawer.NONE) }
     var showBarsMenu by remember(pairKey) { mutableStateOf(false) }
+    var snapToBeat by remember(pairKey) { mutableStateOf(false) }
+    var outWaveOverride by remember(pairKey) { mutableStateOf<MixWaveSlice?>(null) }
+    var inWaveOverride by remember(pairKey) { mutableStateOf<MixWaveSlice?>(null) }
+    var outWaveLoading by remember(pairKey) { mutableStateOf(false) }
+    var inWaveLoading by remember(pairKey) { mutableStateOf(false) }
 
     val hasIds = baseView.outgoing.videoId.isNotBlank() && baseView.incoming.videoId.isNotBlank()
     val effectiveBeatSec = remember(baseView) {
@@ -219,13 +228,125 @@ internal fun MixViewPopup(
     } else {
         (draft.bars * 4 * effectiveBeatSec).coerceIn(2.0, (outDurSec * 0.45).coerceAtLeast(3.0))
     }
-    val deltaOut = draft.outStartOffsetSec - baseOutOffset
-    val deltaIn = draft.inCueOffsetSec - baseInOffset
-    val effectiveOutStart = (baseView.outStart + deltaOut).coerceIn(0.5, (outDurSec - effectiveSpan - 0.2).coerceAtLeast(0.5))
-    val effectiveOutEnd = effectiveOutStart + effectiveSpan
     val effectiveRatio = baseView.tempoRatio.takeIf { it > 0.5 } ?: 1.0
-    val effectiveInStart = (baseView.inStart + deltaIn).coerceIn(0.0, (inDurSec - 2.0).coerceAtLeast(0.0))
-    val effectiveInEnd = effectiveInStart + effectiveSpan * effectiveRatio
+    val positionBounds = remember(
+        outDurSec,
+        inDurSec,
+        baseView.outStart,
+        baseView.inStart,
+        baseOutOffset,
+        baseInOffset,
+        effectiveSpan,
+        effectiveRatio,
+    ) {
+        computeMixPositionBounds(
+            outDurationSec = outDurSec,
+            inDurationSec = inDurSec,
+            anchorOutStartSec = baseView.outStart - baseOutOffset,
+            anchorInStartSec = baseView.inStart - baseInOffset,
+            spanSec = effectiveSpan,
+            tempoRatio = effectiveRatio,
+        )
+    }
+    val clampedOutOffset = draft.outStartOffsetSec.coerceIn(positionBounds.minOutOffsetSec, positionBounds.maxOutOffsetSec)
+    val clampedInOffset = draft.inCueOffsetSec.coerceIn(positionBounds.minInOffsetSec, positionBounds.maxInOffsetSec)
+    val deltaOut = clampedOutOffset - baseOutOffset
+    val deltaIn = clampedInOffset - baseInOffset
+    val effectiveOutStart = (positionBounds.anchorOutStartSec + clampedOutOffset)
+        .coerceIn(0.5.coerceAtMost(positionBounds.maxOutStartSec), positionBounds.maxOutStartSec)
+    val effectiveOutEnd = (effectiveOutStart + positionBounds.spanSec).coerceAtMost(outDurSec)
+    val effectiveInStart = (positionBounds.anchorInStartSec + clampedInOffset)
+        .coerceIn(0.0, positionBounds.maxInStartSec)
+    val effectiveInEnd = (effectiveInStart + positionBounds.spanSec * effectiveRatio).coerceAtMost(inDurSec)
+
+    val displayOutDeck = remember(baseView.outgoing, outWaveOverride, outWaveLoading) {
+        val base = baseView.outgoing
+        val ov = outWaveOverride
+        if (ov != null && ov.videoId == base.videoId && ov.low.isNotEmpty()) {
+            base.withWave(ov.low, ov.mid, ov.high, ov.fromSec, ov.toSec).withDecoding(outWaveLoading)
+        } else {
+            base.withDecoding(base.decoding || outWaveLoading)
+        }
+    }
+    val displayInDeck = remember(baseView.incoming, inWaveOverride, inWaveLoading) {
+        val base = baseView.incoming
+        val ov = inWaveOverride
+        if (ov != null && ov.videoId == base.videoId && ov.low.isNotEmpty()) {
+            base.withWave(ov.low, ov.mid, ov.high, ov.fromSec, ov.toSec).withDecoding(inWaveLoading)
+        } else {
+            base.withDecoding(base.decoding || inWaveLoading)
+        }
+    }
+
+    val contextOutSec = positionBounds.spanSec * ContextFraction
+    val neededOutFrom = (effectiveOutStart - contextOutSec - 0.5).coerceAtLeast(0.0)
+    val neededOutTo = (effectiveOutEnd + contextOutSec + 0.5).coerceAtMost(outDurSec)
+    val outWaveCovered = displayOutDeck.low.isNotEmpty() &&
+        displayOutDeck.waveStart <= neededOutFrom + 0.35 &&
+        displayOutDeck.waveEnd >= neededOutTo - 0.35
+
+    val contextInSec = contextOutSec * effectiveRatio
+    val neededInFrom = (effectiveInStart - contextInSec - 0.5).coerceAtLeast(0.0)
+    val neededInTo = (effectiveInEnd + contextInSec + 0.5).coerceAtMost(inDurSec)
+    val inWaveCovered = displayInDeck.low.isNotEmpty() &&
+        displayInDeck.waveStart <= neededInFrom + 0.35 &&
+        displayInDeck.waveEnd >= neededInTo - 0.35
+
+    LaunchedEffect(
+        pairKey,
+        hasIds,
+        outWaveCovered,
+        neededOutFrom.roundToInt(),
+        neededOutTo.roundToInt(),
+        baseView.outgoing.decoding,
+        baseView.outgoing.low.size,
+    ) {
+        if (!hasIds || outWaveCovered) return@LaunchedEffect
+        if (baseView.outgoing.decoding && baseView.outgoing.low.isEmpty()) return@LaunchedEffect
+        delay(140)
+        outWaveLoading = true
+        val sliceFrom = (effectiveOutStart - 28.0).coerceAtLeast(0.0)
+        val sliceTo = (effectiveOutEnd + 28.0).coerceAtMost(outDurSec)
+        val loaded = PlayerPlatform.host.loadMixWaveSlice(
+            videoId = baseView.outgoing.videoId,
+            sourceUri = baseView.outgoing.sourceUri,
+            durationMs = baseView.outgoing.durationMs,
+            fromSec = sliceFrom,
+            toSec = sliceTo,
+        )
+        if (loaded != null && loaded.low.isNotEmpty()) {
+            outWaveOverride = loaded
+        }
+        outWaveLoading = false
+    }
+
+    LaunchedEffect(
+        pairKey,
+        hasIds,
+        inWaveCovered,
+        neededInFrom.roundToInt(),
+        neededInTo.roundToInt(),
+        baseView.incoming.decoding,
+        baseView.incoming.low.size,
+    ) {
+        if (!hasIds || inWaveCovered) return@LaunchedEffect
+        if (baseView.incoming.decoding && baseView.incoming.low.isEmpty()) return@LaunchedEffect
+        delay(140)
+        inWaveLoading = true
+        val sliceFrom = (effectiveInStart - 28.0 * effectiveRatio).coerceAtLeast(0.0)
+        val sliceTo = (effectiveInEnd + 28.0 * effectiveRatio).coerceAtMost(inDurSec)
+        val loaded = PlayerPlatform.host.loadMixWaveSlice(
+            videoId = baseView.incoming.videoId,
+            sourceUri = baseView.incoming.sourceUri,
+            durationMs = baseView.incoming.durationMs,
+            fromSec = sliceFrom,
+            toSec = sliceTo,
+        )
+        if (loaded != null && loaded.low.isNotEmpty()) {
+            inWaveOverride = loaded
+        }
+        inWaveLoading = false
+    }
 
     val useCustomCurveVisual = edited ||
         draft.volumeCurve == MixVolumeCurve.CUSTOM ||
@@ -233,6 +354,8 @@ internal fun MixViewPopup(
         baseView.customSpec != null
     val effectiveView = remember(
         baseView,
+        displayOutDeck,
+        displayInDeck,
         draft,
         effectiveOutStart,
         effectiveOutEnd,
@@ -241,7 +364,7 @@ internal fun MixViewPopup(
         useCustomCurveVisual,
     ) {
         if (!useCustomCurveVisual && draft.bars == baseBars && abs(deltaOut) < 0.01 && abs(deltaIn) < 0.01) {
-            baseView
+            baseView.withDecks(displayOutDeck, displayInDeck)
         } else {
             val fOut = if (useCustomCurveVisual) sampleCurveArray(draft.outNodes, 64) else baseView.fadeOut
             val fIn = if (useCustomCurveVisual) sampleCurveArray(draft.inNodes, 64) else baseView.fadeIn
@@ -253,8 +376,8 @@ internal fun MixViewPopup(
                 baseView.beatMarks
             }
             MixTransitionView(
-                outgoing = baseView.outgoing,
-                incoming = baseView.incoming,
+                outgoing = displayOutDeck,
+                incoming = displayInDeck,
                 outStart = effectiveOutStart,
                 outEnd = effectiveOutEnd,
                 inStart = effectiveInStart,
@@ -352,6 +475,8 @@ internal fun MixViewPopup(
                             inId = baseView.incoming.videoId,
                             bars = initialSpec.bars,
                         )
+                        outWaveOverride = null
+                        inWaveOverride = null
                         edited = false
                     },
                     onSave = {
@@ -370,16 +495,48 @@ internal fun MixViewPopup(
                         effectiveView.incoming.decoding,
                 )
 
+                FullTrackPositionRail(
+                    label = stringResource(Res.string.mix_deck_out_label),
+                    trackDurationSec = outDurSec,
+                    windowStartSec = effectiveOutStart,
+                    windowEndSec = effectiveOutEnd,
+                    minWindowStartSec = positionBounds.anchorOutStartSec + positionBounds.minOutOffsetSec,
+                    maxWindowStartSec = positionBounds.maxOutStartSec,
+                    accentColor = OutFaderColor,
+                    onScrubWindowStart = { targetStart ->
+                        val candidateOffset = targetStart - positionBounds.anchorOutStartSec
+                        val nextOffset = if (snapToBeat) {
+                            snapOffsetToBeat(
+                                anchorStartSec = positionBounds.anchorOutStartSec,
+                                candidateOffsetSec = candidateOffset,
+                                beatSec = effectiveBeatSec,
+                                minOffsetSec = positionBounds.minOutOffsetSec,
+                                maxOffsetSec = positionBounds.maxOutOffsetSec,
+                            )
+                        } else {
+                            candidateOffset.coerceIn(positionBounds.minOutOffsetSec, positionBounds.maxOutOffsetSec)
+                        }
+                        draft = draft.copy(outStartOffsetSec = nextOffset)
+                        edited = true
+                    },
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+
+                Spacer(Modifier.height(6.dp))
+
                 DeckHeader(
                     deck = effectiveView.outgoing,
                     sweep = sweep,
-                    offsetSec = draft.outStartOffsetSec,
+                    offsetSec = clampedOutOffset,
+                    windowStartSec = effectiveOutStart,
+                    windowEndSec = effectiveOutEnd,
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
 
                 Spacer(Modifier.height(8.dp))
 
                 InteractiveMixDecks(
+                    pairKey = pairKey,
                     view = effectiveView,
                     draft = draft,
                     live = live,
@@ -389,6 +546,8 @@ internal fun MixViewPopup(
                     previewProgress = previewProgress,
                     previewSupported = hasIds && PlayerPlatform.host.customTransitionPreviewSupported,
                     showCurveHandles = activeDrawer == MixToolDrawer.VOLUME || draft.volumeCurve == MixVolumeCurve.CUSTOM || edited,
+                    snapToBeat = snapToBeat,
+                    onToggleSnapToBeat = { snapToBeat = !snapToBeat },
                     sweep = sweep,
                     showBarsMenu = showBarsMenu,
                     onToggleBarsMenu = { showBarsMenu = !showBarsMenu },
@@ -399,26 +558,40 @@ internal fun MixViewPopup(
                     },
                     onSlideOut = { deltaSec ->
                         draft = draft.copy(
-                            outStartOffsetSec = (draft.outStartOffsetSec + deltaSec).coerceIn(-12.0, 12.0),
+                            outStartOffsetSec = (draft.outStartOffsetSec + deltaSec)
+                                .coerceIn(positionBounds.minOutOffsetSec, positionBounds.maxOutOffsetSec),
                         )
                         edited = true
                     },
                     onSlideOutFinished = {
-                        if (effectiveBeatSec > 0.0) {
-                            val snapped = round(draft.outStartOffsetSec / effectiveBeatSec) * effectiveBeatSec
-                            draft = draft.copy(outStartOffsetSec = snapped.coerceIn(-12.0, 12.0))
+                        if (snapToBeat && effectiveBeatSec > 0.0) {
+                            val snapped = snapOffsetToBeat(
+                                anchorStartSec = positionBounds.anchorOutStartSec,
+                                candidateOffsetSec = draft.outStartOffsetSec,
+                                beatSec = effectiveBeatSec,
+                                minOffsetSec = positionBounds.minOutOffsetSec,
+                                maxOffsetSec = positionBounds.maxOutOffsetSec,
+                            )
+                            draft = draft.copy(outStartOffsetSec = snapped)
                         }
                     },
                     onSlideIn = { deltaSec ->
                         draft = draft.copy(
-                            inCueOffsetSec = (draft.inCueOffsetSec + deltaSec).coerceIn(-12.0, 12.0),
+                            inCueOffsetSec = (draft.inCueOffsetSec + deltaSec)
+                                .coerceIn(positionBounds.minInOffsetSec, positionBounds.maxInOffsetSec),
                         )
                         edited = true
                     },
                     onSlideInFinished = {
-                        if (effectiveBeatSec > 0.0) {
-                            val snapped = round(draft.inCueOffsetSec / effectiveBeatSec) * effectiveBeatSec
-                            draft = draft.copy(inCueOffsetSec = snapped.coerceIn(-12.0, 12.0))
+                        if (snapToBeat && effectiveBeatSec > 0.0) {
+                            val snapped = snapOffsetToBeat(
+                                anchorStartSec = positionBounds.anchorInStartSec,
+                                candidateOffsetSec = draft.inCueOffsetSec,
+                                beatSec = effectiveBeatSec,
+                                minOffsetSec = positionBounds.minInOffsetSec,
+                                maxOffsetSec = positionBounds.maxInOffsetSec,
+                            )
+                            draft = draft.copy(inCueOffsetSec = snapped)
                         }
                     },
                     onUpdateNodes = { isOut, nodes ->
@@ -446,7 +619,38 @@ internal fun MixViewPopup(
                 DeckHeader(
                     deck = effectiveView.incoming,
                     sweep = sweep,
-                    offsetSec = draft.inCueOffsetSec,
+                    offsetSec = clampedInOffset,
+                    windowStartSec = effectiveInStart,
+                    windowEndSec = effectiveInEnd,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                FullTrackPositionRail(
+                    label = stringResource(Res.string.mix_deck_in_label),
+                    trackDurationSec = inDurSec,
+                    windowStartSec = effectiveInStart,
+                    windowEndSec = effectiveInEnd,
+                    minWindowStartSec = 0.0,
+                    maxWindowStartSec = positionBounds.maxInStartSec,
+                    accentColor = InFaderColor,
+                    onScrubWindowStart = { targetStart ->
+                        val candidateOffset = targetStart - positionBounds.anchorInStartSec
+                        val nextOffset = if (snapToBeat) {
+                            snapOffsetToBeat(
+                                anchorStartSec = positionBounds.anchorInStartSec,
+                                candidateOffsetSec = candidateOffset,
+                                beatSec = effectiveBeatSec,
+                                minOffsetSec = positionBounds.minInOffsetSec,
+                                maxOffsetSec = positionBounds.maxInOffsetSec,
+                            )
+                        } else {
+                            candidateOffset.coerceIn(positionBounds.minInOffsetSec, positionBounds.maxInOffsetSec)
+                        }
+                        draft = draft.copy(inCueOffsetSec = nextOffset)
+                        edited = true
+                    },
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
 
@@ -646,6 +850,8 @@ private fun DeckHeader(
     deck: MixDeck,
     sweep: State<Float>,
     offsetSec: Double = 0.0,
+    windowStartSec: Double = 0.0,
+    windowEndSec: Double = 0.0,
     modifier: Modifier = Modifier,
 ) {
     val unknown = deck.title.isEmpty() && deck.analysing
@@ -691,8 +897,17 @@ private fun DeckHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (abs(offsetSec) >= 0.05) {
+                    if (windowEndSec > windowStartSec) {
                         Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "${formatSecTimestamp(windowStartSec)}–${formatSecTimestamp(windowEndSec)}",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (abs(offsetSec) >= 0.05) {
+                        Spacer(Modifier.width(5.dp))
                         val sign = if (offsetSec >= 0) "+" else ""
                         Text(
                             text = String.format(Locale.ROOT, "%s%.1fs", sign, offsetSec),
@@ -721,6 +936,106 @@ private fun DeckHeader(
             DeckNumbers(deck)
         }
     }
+}
+
+@Composable
+private fun FullTrackPositionRail(
+    label: String,
+    trackDurationSec: Double,
+    windowStartSec: Double,
+    windowEndSec: Double,
+    minWindowStartSec: Double,
+    maxWindowStartSec: Double,
+    accentColor: Color,
+    onScrubWindowStart: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dur = trackDurationSec.coerceAtLeast(1.0)
+    val startFrac = (windowStartSec / dur).toFloat().coerceIn(0f, 1f)
+    val endFrac = (windowEndSec / dur).toFloat().coerceIn(startFrac, 1f)
+    val currentDur by rememberUpdatedState(dur)
+    val currentWindowSpan by rememberUpdatedState((windowEndSec - windowStartSec).coerceAtLeast(1.0))
+    val currentMin by rememberUpdatedState(minWindowStartSec)
+    val currentMax by rememberUpdatedState(maxWindowStartSec.coerceAtLeast(minWindowStartSec))
+    val currentOnScrub by rememberUpdatedState(onScrubWindowStart)
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = accentColor.copy(alpha = 0.92f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.widthIn(min = 30.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(22.dp)
+                .pointerInput(Unit) {
+                    awaitEachPointerGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        fun dispatch(pxX: Float) {
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val frac = (pxX / w).coerceIn(0f, 1f)
+                            val centerSec = frac * currentDur
+                            val targetStart = (centerSec - currentWindowSpan * 0.5)
+                                .coerceIn(currentMin, currentMax)
+                            currentOnScrub(targetStart)
+                        }
+                        down.consume()
+                        dispatch(down.position.x)
+                        var pointerId = down.id
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                                ?: event.changes.firstOrNull()
+                                ?: break
+                            pointerId = change.id
+                            if (!change.pressed) break
+                            change.consume()
+                            dispatch(change.position.x)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+            ) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.12f),
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                )
+                val x0 = size.width * startFrac
+                val x1 = (size.width * endFrac).coerceAtLeast(x0 + 8.dp.toPx()).coerceAtMost(size.width)
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.88f),
+                    topLeft = Offset(x0, 0f),
+                    size = Size((x1 - x0).coerceAtLeast(6.dp.toPx()), size.height),
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "${formatSecTimestamp(windowStartSec)} / ${formatSecTimestamp(dur)}",
+            color = Color.White.copy(alpha = 0.72f),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+private fun formatSecTimestamp(sec: Double): String {
+    val whole = sec.roundToInt().coerceAtLeast(0)
+    return String.format(Locale.ROOT, "%d:%02d", whole / 60, whole % 60)
 }
 
 @Composable
@@ -760,6 +1075,7 @@ private fun DeckNumbers(deck: MixDeck) {
 
 @Composable
 private fun InteractiveMixDecks(
+    pairKey: String,
     view: MixTransitionView,
     draft: CustomTransitionSpec,
     live: Boolean,
@@ -769,6 +1085,8 @@ private fun InteractiveMixDecks(
     previewProgress: Float,
     previewSupported: Boolean,
     showCurveHandles: Boolean,
+    snapToBeat: Boolean,
+    onToggleSnapToBeat: () -> Unit,
     sweep: State<Float>,
     showBarsMenu: Boolean,
     onToggleBarsMenu: () -> Unit,
@@ -785,7 +1103,6 @@ private fun InteractiveMixDecks(
     val density = LocalDensity.current
     val outSpan = (view.outEnd - view.outStart).coerceAtLeast(1.0)
     val inSpan = (view.inEnd - view.inStart).coerceAtLeast(1.0)
-    var activeCurveDrag by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(
@@ -806,6 +1123,16 @@ private fun InteractiveMixDecks(
             val boxWidthPx = (boxRightPx - boxLeftPx).coerceAtLeast(1f)
             val pxPerSecOut = widthPx / (outSpan * (1f + 2f * ContextFraction)).toFloat()
             val pxPerSecIn = widthPx / (inSpan * (1f + 2f * ContextFraction)).toFloat()
+
+            val currentShowCurveHandles by rememberUpdatedState(showCurveHandles)
+            val currentDraft by rememberUpdatedState(draft)
+            val currentPxPerSecOut by rememberUpdatedState(pxPerSecOut)
+            val currentPxPerSecIn by rememberUpdatedState(pxPerSecIn)
+            val currentOnSlideOut by rememberUpdatedState(onSlideOut)
+            val currentOnSlideOutFinished by rememberUpdatedState(onSlideOutFinished)
+            val currentOnSlideIn by rememberUpdatedState(onSlideIn)
+            val currentOnSlideInFinished by rememberUpdatedState(onSlideInFinished)
+            val currentOnUpdateNodes by rememberUpdatedState(onUpdateNodes)
 
             // Grey transition frame backing
             Box(
@@ -854,93 +1181,112 @@ private fun InteractiveMixDecks(
                 }
             }
 
-            // Gesture zones: top half slides outgoing waveform; bottom half slides incoming waveform
+            // Unified non-blocking gesture layer:
+            // - Touching within 24dp of a curve node drags that curve dot
+            // - Touching anywhere else on top or bottom deck slides that song's waveform 1:1
+            //   (both inside and outside the transition box), never cancelling mid-drag.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(DeckHeight + 16.dp)
+                    .height(DecksHeight - 28.dp)
                     .align(Alignment.TopStart)
-                    .pointerInput(pxPerSecOut) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = onSlideOutFinished,
-                            onDragCancel = onSlideOutFinished,
-                        ) { _, dragAmount ->
-                            onSlideOut((-dragAmount / pxPerSecOut).toDouble())
-                        }
-                    },
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(DeckHeight + 16.dp)
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 26.dp)
-                    .pointerInput(pxPerSecIn) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = onSlideInFinished,
-                            onDragCancel = onSlideInFinished,
-                        ) { _, dragAmount ->
-                            onSlideIn((-dragAmount / pxPerSecIn).toDouble())
-                        }
-                    },
-            )
-
-            // Curve handle drag overlay when curve handles are shown
-            if (showCurveHandles) {
-                Box(
-                    modifier = Modifier
-                        .offset(x = panelStart, y = 0.dp)
-                        .width(panelWidth)
-                        .height(DecksHeight - 28.dp)
-                        .pointerInput(draft.outNodes, draft.inNodes) {
-                            val hitR = 24.dp.toPx()
-                            detectDragGestures(
-                                onDragStart = { start ->
-                                    val absX = boxLeftPx + start.x
-                                    val absY = start.y
-                                    var best: Pair<Boolean, Int>? = null
-                                    var bestDist = hitR
-                                    fun scan(nodes: List<MixCurveNode>, isOut: Boolean, top: Float, floor: Float) {
-                                        val centre = top + (floor - top) / 2f
-                                        nodes.forEachIndexed { idx, node ->
-                                            if (idx == 0 || idx == nodes.lastIndex) return@forEachIndexed
-                                            val nx = boxLeftPx + boxWidthPx * node.x
-                                            val ny = floor - (floor - centre) * node.y
-                                            val d = hypot(absX - nx, absY - ny)
-                                            if (d < bestDist) {
-                                                bestDist = d
-                                                best = isOut to idx
-                                            }
+                    .pointerInput(pairKey, boxLeftPx, boxWidthPx, deckHeightPx, topDeckPx, bottomDeckPx) {
+                        val hitR = 24.dp.toPx()
+                        val seamY = (topDeckPx + deckHeightPx + bottomDeckPx) / 2f
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachPointerGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var curveTarget: Pair<Boolean, Int>? = null
+                            if (currentShowCurveHandles) {
+                                var bestDist = hitR
+                                val activeDraft = currentDraft
+                                fun scan(nodes: List<MixCurveNode>, isOut: Boolean, top: Float, floor: Float) {
+                                    val centre = top + (floor - top) / 2f
+                                    nodes.forEachIndexed { idx, node ->
+                                        if (idx == 0 || idx == nodes.lastIndex) return@forEachIndexed
+                                        val nx = boxLeftPx + boxWidthPx * node.x
+                                        val ny = floor - (floor - centre) * node.y
+                                        val d = hypot(down.position.x - nx, down.position.y - ny)
+                                        if (d < bestDist) {
+                                            bestDist = d
+                                            curveTarget = isOut to idx
                                         }
                                     }
-                                    scan(draft.outNodes, true, topDeckPx, topDeckPx + deckHeightPx)
-                                    scan(draft.inNodes, false, bottomDeckPx, bottomDeckPx + deckHeightPx)
-                                    activeCurveDrag = best
-                                },
-                                onDragEnd = { activeCurveDrag = null },
-                                onDragCancel = { activeCurveDrag = null },
-                            ) { change, drag ->
-                                val target = activeCurveDrag ?: return@detectDragGestures
-                                change.consume()
-                                val isOut = target.first
-                                val idx = target.second
-                                val list = (if (isOut) draft.outNodes else draft.inNodes).toMutableList()
-                                if (idx !in 1 until list.lastIndex) return@detectDragGestures
-                                val halfSpan = deckHeightPx / 2f
-                                val dxNorm = drag.x / boxWidthPx
-                                val dyNorm = -drag.y / halfSpan
-                                val minX = (list[idx - 1].x + 0.05f).coerceAtMost(0.92f)
-                                val maxX = (list[idx + 1].x - 0.05f).coerceAtLeast(minX)
-                                val cur = list[idx]
-                                list[idx] = MixCurveNode(
-                                    x = (cur.x + dxNorm).coerceIn(minX, maxX),
-                                    y = (cur.y + dyNorm).coerceIn(0f, 1f),
-                                )
-                                onUpdateNodes(isOut, list)
+                                }
+                                scan(activeDraft.outNodes, true, topDeckPx, topDeckPx + deckHeightPx)
+                                scan(activeDraft.inNodes, false, bottomDeckPx, bottomDeckPx + deckHeightPx)
                             }
-                        },
-                )
-            }
+
+                            val isOutgoingDeck = down.position.y < seamY
+                            var dragging = false
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var pointerId = down.id
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+                                pointerId = change.id
+                                if (!change.pressed) {
+                                    if (dragging && curveTarget == null) {
+                                        if (isOutgoingDeck) currentOnSlideOutFinished() else currentOnSlideInFinished()
+                                    }
+                                    break
+                                }
+                                val delta = change.positionChange()
+                                if (!dragging) {
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+                                    if (curveTarget != null) {
+                                        if (hypot(totalDx, totalDy) > touchSlop) {
+                                            dragging = true
+                                            change.consume()
+                                        }
+                                    } else if (abs(totalDx) > touchSlop && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                                        dragging = true
+                                        change.consume()
+                                        if (isOutgoingDeck) {
+                                            currentOnSlideOut((-totalDx / currentPxPerSecOut).toDouble())
+                                        } else {
+                                            currentOnSlideIn((-totalDx / currentPxPerSecIn).toDouble())
+                                        }
+                                    } else if (abs(totalDy) > touchSlop * 1.5f) {
+                                        break
+                                    }
+                                } else {
+                                    change.consume()
+                                    val target = curveTarget
+                                    if (target != null) {
+                                        val isOut = target.first
+                                        val idx = target.second
+                                        val list = (if (isOut) currentDraft.outNodes else currentDraft.inNodes).toMutableList()
+                                        if (idx in 1 until list.lastIndex) {
+                                            val halfSpan = deckHeightPx / 2f
+                                            val dxNorm = delta.x / boxWidthPx
+                                            val dyNorm = -delta.y / halfSpan
+                                            val minX = (list[idx - 1].x + 0.05f).coerceAtMost(0.92f)
+                                            val maxX = (list[idx + 1].x - 0.05f).coerceAtLeast(minX)
+                                            val cur = list[idx]
+                                            list[idx] = MixCurveNode(
+                                                x = (cur.x + dxNorm).coerceIn(minX, maxX),
+                                                y = (cur.y + dyNorm).coerceIn(0f, 1f),
+                                            )
+                                            currentOnUpdateNodes(isOut, list)
+                                        }
+                                    } else {
+                                        if (isOutgoingDeck) {
+                                            currentOnSlideOut((-delta.x / currentPxPerSecOut).toDouble())
+                                        } else {
+                                            currentOnSlideIn((-delta.x / currentPxPerSecIn).toDouble())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+            )
 
             // Center Preview Play / Stop pill right on the seam between the two waveforms
             if (previewSupported) {
@@ -971,32 +1317,66 @@ private fun InteractiveMixDecks(
                 }
             }
 
-            // Selectable Bars Pill (`4 bars ▾`) — always interactive so user never waits on analysis
+            // Selectable Bars Pill (`4 bars ▾`) + `Beat snap` toggle
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(x = width * ((BoxStart + BoxEnd) / 2f) - width / 2)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ChipColor)
-                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onToggleBarsMenu)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .offset(x = width * ((BoxStart + BoxEnd) / 2f) - width / 2),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = stringResource(Res.string.mix_view_bars, draft.bars),
-                    color = Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.width(3.dp))
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(16.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ChipColor)
+                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onToggleBarsMenu)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.mix_view_bars, draft.bars),
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (snapToBeat) SpotifyGreen else ChipColor)
+                        .border(
+                            0.8.dp,
+                            if (snapToBeat) SpotifyGreen else Color.White.copy(alpha = 0.14f),
+                            RoundedCornerShape(14.dp),
+                        )
+                        .clickable(onClick = onToggleSnapToBeat)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (snapToBeat) Color.Black else Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(Res.string.mix_snap_beat),
+                        color = if (snapToBeat) Color.Black else Color.White.copy(alpha = 0.9f),
+                        fontSize = 11.5.sp,
+                        fontWeight = if (snapToBeat) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
             }
         }
 
@@ -1322,8 +1702,11 @@ private fun DrawScope.drawDeck(
     val (blendStart, blendEnd) = if (outgoing) view.outStart to view.outEnd else view.inStart to view.inEnd
     val context = (blendEnd - blendStart) * ContextFraction
     val shownStart = blendStart - context
+    val shownEnd = blendEnd + context
     val pxPerSecond = (size.width / ((blendEnd - blendStart) + 2 * context)).toFloat()
-    if (bins > 0 && deck.waveEnd > deck.waveStart) {
+    val overlapsShown = bins > 0 && deck.waveEnd > deck.waveStart &&
+        deck.waveEnd > shownStart + 0.05 && deck.waveStart < shownEnd - 0.05
+    if (overlapsShown) {
         val secondsPerBin = (deck.waveEnd - deck.waveStart) / bins
         val column = (secondsPerBin * pxPerSecond).toFloat()
         val swap = view.bassSwapAt
@@ -1518,9 +1901,12 @@ private fun camelotOf(key: String): Camelot? {
 object MixViewRequest {
     var open by mutableStateOf(false)
     var customView by mutableStateOf<MixTransitionView?>(null)
+    var openedFromPlayer by mutableStateOf(false)
+    var playerOverlayMounted by mutableStateOf(false)
 
-    fun openCustom(view: MixTransitionView) {
+    fun openCustom(view: MixTransitionView, fromPlayer: Boolean = false) {
         customView = view
+        openedFromPlayer = fromPlayer && playerOverlayMounted
         open = true
     }
 
@@ -1537,27 +1923,38 @@ internal fun MixViewOverlay(hazeState: HazeState) {
     val preview by PlayerSettings.smartMixPreview.collectAsStateWithLifecycle()
     var held by remember { mutableStateOf<MixTransitionView?>(null) }
     var heldBlend by remember { mutableStateOf(false) }
+    var heldCustom by remember { mutableStateOf<MixTransitionView?>(null) }
     val open = MixViewRequest.open
     val customView = MixViewRequest.customView
+    val fromPlayerCustom = customView != null && MixViewRequest.openedFromPlayer
     val currentBlend = blend
     val currentPreview = preview
     LaunchedEffect(open, customView) {
         PlayerSettings.setMixViewOpen(open && customView == null)
     }
     DisposableEffect(Unit) {
+        MixViewRequest.playerOverlayMounted = true
         onDispose {
+            MixViewRequest.playerOverlayMounted = false
             PlayerSettings.setMixViewOpen(false)
             PlayerPlatform.host.stopTransitionPreview()
         }
     }
-    LaunchedEffect(customView, currentBlend, currentPreview, open) {
-        if (customView != null) return@LaunchedEffect
+    LaunchedEffect(customView, MixViewRequest.openedFromPlayer, currentBlend, currentPreview, open) {
+        if (customView != null) {
+            if (open && MixViewRequest.openedFromPlayer) {
+                heldCustom = customView
+            }
+            return@LaunchedEffect
+        }
         when {
             !open -> {
                 PlayerPlatform.host.stopTransitionPreview()
                 delay(240)
                 held = null
                 heldBlend = false
+                heldCustom = null
+                MixViewRequest.openedFromPlayer = false
             }
             currentBlend != null -> {
                 held = currentBlend
@@ -1565,6 +1962,17 @@ internal fun MixViewOverlay(hazeState: HazeState) {
             }
             heldBlend -> Unit
             currentPreview != null -> held = currentPreview
+        }
+    }
+    LaunchedEffect(open, customView) {
+        if (!open && heldCustom != null) {
+            PlayerPlatform.host.stopTransitionPreview()
+            delay(240)
+            heldCustom = null
+            MixViewRequest.customView = null
+            MixViewRequest.openedFromPlayer = false
+        } else if (open && customView == null && heldCustom != null) {
+            heldCustom = null
         }
     }
     val unavailable = stringResource(Res.string.automix_overview_unavailable)
@@ -1576,13 +1984,16 @@ internal fun MixViewOverlay(hazeState: HazeState) {
             PlayerPlatform.host.showMessage(unavailable)
         }
     }
-    PlayerBackHandler(enabled = open && customView == null) { MixViewRequest.close() }
-    if (customView != null) return
-    if (!open && held == null) return
+    val activeCustom = fromPlayerCustom || (!open && heldCustom != null)
+    if (customView != null && !MixViewRequest.openedFromPlayer && heldCustom == null) return
+    val shownView = if (activeCustom) heldCustom ?: customView else held
+    val shownVisible = if (activeCustom) open && fromPlayerCustom else open && customView == null
+    PlayerBackHandler(enabled = shownVisible) { MixViewRequest.close() }
+    if (!shownVisible && shownView == null) return
     MixViewPopup(
-        view = held,
-        visible = open,
-        live = currentBlend != null,
+        view = shownView,
+        visible = shownVisible,
+        live = !activeCustom && currentBlend != null,
         hazeState = hazeState,
         onDismiss = { MixViewRequest.close() },
     )
@@ -1595,12 +2006,12 @@ internal fun MixViewOverlay(hazeState: HazeState) {
 @Composable
 fun CustomPairMixOverlay(hazeState: HazeState) {
     val customView = MixViewRequest.customView
-    val open = MixViewRequest.open && customView != null
+    val open = MixViewRequest.open && customView != null && !MixViewRequest.openedFromPlayer
     var held by remember { mutableStateOf<MixTransitionView?>(null) }
-    LaunchedEffect(customView, open) {
+    LaunchedEffect(customView, open, MixViewRequest.openedFromPlayer) {
         if (open && customView != null) {
             held = customView
-        } else if (!MixViewRequest.open) {
+        } else if (!MixViewRequest.open && !MixViewRequest.openedFromPlayer) {
             PlayerPlatform.host.stopTransitionPreview()
             delay(240)
             held = null

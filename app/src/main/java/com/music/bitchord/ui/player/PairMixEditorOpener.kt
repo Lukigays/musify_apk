@@ -20,9 +20,11 @@ import com.music.bitchord.playback.smart.TrackAnalysis
 import com.music.bitchord.playback.smart.TrackFeatures
 import com.music.bitchord.playback.smart.TransitionTrackInfo
 import com.music.bitchord.playback.smart.bassSwapFractionFor
+import com.music.bitchord.playback.smart.computeMixPositionBounds
 import com.music.bitchord.playback.smart.defaultInNodes
 import com.music.bitchord.playback.smart.defaultOutNodes
 import com.music.bitchord.playback.smart.planTransition
+import com.music.bitchord.playback.smart.resolveBaseTransitionAnchor
 import com.music.bitchord.playback.smart.sampleCurveArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,19 +34,28 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
  * Loads analyses and 3-band waveforms for any `(outSong, inSong)` pair from a playlist
- * and opens the shared Spotify-Mix-style [MixViewOverlay] editor even when those tracks
- * are not currently playing in the active queue.
+ * or queue and opens the shared Spotify-Mix-style [MixViewOverlay] editor even when those
+ * tracks are not currently playing in the active queue.
  */
 object PairMixEditorOpener {
 
+    private const val INITIAL_WAVE_PAD_SEC = 25.0
+    private const val WAVE_CACHE_MAX_TRACKS = 12
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var openJob: Job? = null
+    private val knownSongs = ConcurrentHashMap<String, Song>()
+    private val waveSliceCache = object : LinkedHashMap<String, MixWaveSlice>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MixWaveSlice>?): Boolean =
+            size > WAVE_CACHE_MAX_TRACKS
+    }
 
     fun loadPlaylistAnalyses(context: Context, songs: List<Song>): Map<String, TrackAnalysis> {
         val store = AnalysisStore { context.applicationContext.filesDir }
@@ -58,8 +69,10 @@ object PairMixEditorOpener {
         }
     }
 
-    fun openPair(context: Context, outSong: Song, inSong: Song) {
+    fun openPair(context: Context, outSong: Song, inSong: Song, fromPlayer: Boolean = false) {
         val appContext = context.applicationContext
+        if (outSong.videoId.isNotBlank()) knownSongs[outSong.videoId] = outSong
+        if (inSong.videoId.isNotBlank()) knownSongs[inSong.videoId] = inSong
         openJob?.cancel()
         openJob = scope.launch {
             val store = AnalysisStore { appContext.filesDir }
@@ -97,7 +110,7 @@ object PairMixEditorOpener {
                 }
             }
 
-            MixViewRequest.openCustom(currentView())
+            MixViewRequest.openCustom(currentView(), fromPlayer = fromPlayer)
 
             coroutineScope {
                 val outJob = async {
@@ -172,20 +185,33 @@ object PairMixEditorOpener {
             ?: if (outAnalysis.isUsable && outAnalysis.bpm > 0.0) 60.0 / outAnalysis.bpm else 0.5
         val bars = saved?.bars ?: ((basePlan.fadeSeconds / (beatSec * 4.0)).roundToInt().coerceIn(2, 16))
         val span = ((saved?.bars ?: bars) * 4 * beatSec).coerceIn(2.0, (outDurSec * 0.45).coerceAtLeast(3.0))
-        val defaultOutStart = if (basePlan.transitionStart > 0.5) basePlan.transitionStart else (outDurSec - span - 2.0).coerceAtLeast(1.0)
-        val outStart = (defaultOutStart + (saved?.outStartOffsetSec ?: 0.0))
-            .coerceIn(1.0, (outDurSec - span - 0.3).coerceAtLeast(1.0))
-        val outEnd = (outStart + span).coerceAtMost(outDurSec - 0.15)
+        val defaultOutStart = resolveBaseTransitionAnchor(
+            planBlocked = basePlan.blocked,
+            planTransitionStartSec = basePlan.transitionStart,
+            outDurationSec = outDurSec,
+            spanSec = span,
+        )
         val ratio = basePlan.incomingPlaybackRate / basePlan.outgoingPlaybackRate.coerceAtLeast(0.01)
-        val inStart = (basePlan.incomingCueTime + (saved?.inCueOffsetSec ?: 0.0))
-            .coerceIn(0.0, (inDurSec - 2.0).coerceAtLeast(0.0))
+        val bounds = computeMixPositionBounds(
+            outDurationSec = outDurSec,
+            inDurationSec = inDurSec,
+            anchorOutStartSec = defaultOutStart,
+            anchorInStartSec = basePlan.incomingCueTime,
+            spanSec = span,
+            tempoRatio = ratio,
+        )
+        val outOffset = (saved?.outStartOffsetSec ?: 0.0).coerceIn(bounds.minOutOffsetSec, bounds.maxOutOffsetSec)
+        val inOffset = (saved?.inCueOffsetSec ?: 0.0).coerceIn(bounds.minInOffsetSec, bounds.maxInOffsetSec)
+        val outStart = bounds.anchorOutStartSec + outOffset
+        val outEnd = (outStart + bounds.spanSec).coerceAtMost(outDurSec - 0.15)
+        val inStart = bounds.anchorInStartSec + inOffset
         val inEnd = inStart + (outEnd - outStart) * ratio
 
-        val contextSec = (outEnd - outStart) * 0.24
-        val outFrom = (outStart - contextSec).coerceAtLeast(0.0)
-        val outTo = outEnd + contextSec
-        val inFrom = (inStart - contextSec * ratio).coerceAtLeast(0.0)
-        val inTo = inEnd + contextSec * ratio
+        val padSec = (outEnd - outStart) * 0.24 + INITIAL_WAVE_PAD_SEC
+        val outFrom = (outStart - padSec).coerceAtLeast(0.0)
+        val outTo = (outEnd + padSec).coerceAtMost(outDurSec)
+        val inFrom = (inStart - padSec * ratio).coerceAtLeast(0.0)
+        val inTo = (inEnd + padSec * ratio).coerceAtMost(inDurSec)
 
         val outNodes = saved?.outNodes ?: defaultOutNodes()
         val inNodes = saved?.inNodes ?: defaultInNodes()
@@ -217,6 +243,7 @@ object PairMixEditorOpener {
             analysing = outAnalysing,
             decoding = outDecoding,
             videoId = outSong.videoId,
+            sourceUri = outSong.localUri.orEmpty().ifBlank { outSong.localPath.orEmpty() },
         ).let { deck ->
             if (outWave != null) deck.withWave(outWave.low, outWave.mid, outWave.high, outFrom, outTo) else deck
         }
@@ -233,6 +260,7 @@ object PairMixEditorOpener {
             analysing = inAnalysing,
             decoding = inDecoding,
             videoId = inSong.videoId,
+            sourceUri = inSong.localUri.orEmpty().ifBlank { inSong.localPath.orEmpty() },
         ).let { deck ->
             if (inWave != null) deck.withWave(inWave.low, inWave.mid, inWave.high, inFrom, inTo) else deck
         }
@@ -307,7 +335,8 @@ object PairMixEditorOpener {
     }
 
     private suspend fun decodeWave(context: Context, song: Song, fromSec: Double, toSec: Double): MixWaveform.Bands? {
-        val bins = ((toSec - fromSec) * 40.0).toInt().coerceIn(64, 2_400)
+        val span = (toSec - fromSec).coerceAtLeast(0.5)
+        val bins = (span * 36.0).toInt().coerceIn(64, 2_800)
         val src = openDataSource(context, song) ?: return null
         return try {
             MixWaveform.build(src, fromSec, toSec, bins)
@@ -316,13 +345,77 @@ object PairMixEditorOpener {
         }
     }
 
+    /**
+     * Decodes (or serves from cache) a 3-band waveform slice covering `[fromSec..toSec]`
+     * anywhere across a track so dragging positions beyond the initial window never blanks out.
+     */
+    suspend fun loadWaveSlice(
+        context: Context,
+        videoId: String,
+        sourceUri: String,
+        durationMs: Long,
+        fromSec: Double,
+        toSec: Double,
+    ): MixWaveSlice? = withContext(Dispatchers.IO) {
+        if (videoId.isBlank() || toSec <= fromSec) return@withContext null
+        val safeFrom = fromSec.coerceAtLeast(0.0)
+        val safeTo = if (durationMs > 0L) {
+            toSec.coerceAtMost(durationMs / 1000.0).coerceAtLeast(safeFrom + 1.0)
+        } else {
+            toSec.coerceAtLeast(safeFrom + 1.0)
+        }
+        val key = "$videoId|${safeFrom.toInt()}|${safeTo.toInt()}"
+        synchronized(waveSliceCache) {
+            waveSliceCache.values.firstOrNull { cached ->
+                cached.videoId == videoId &&
+                    cached.fromSec <= safeFrom + 1.0 &&
+                    cached.toSec >= safeTo - 1.0
+            }?.let { return@withContext it }
+            waveSliceCache[key]?.let { return@withContext it }
+        }
+
+        val known = knownSongs[videoId]
+        val lookupSong = when {
+            known != null && (!known.localUri.isNullOrBlank() || !known.localPath.isNullOrBlank()) -> known
+            sourceUri.isNotBlank() -> Song(
+                videoId = videoId,
+                title = known?.title.orEmpty(),
+                artist = known?.artist.orEmpty(),
+                thumbnailUrl = known?.thumbnailUrl,
+                localUri = sourceUri,
+            )
+            known != null -> known
+            else -> Song(videoId = videoId, title = "", artist = "", thumbnailUrl = null)
+        }
+
+        val bands = decodeWave(context.applicationContext, lookupSong, safeFrom, safeTo)
+            ?: return@withContext null
+        if (bands.low.isEmpty()) return@withContext null
+        MixWaveSlice(
+            videoId = videoId,
+            fromSec = safeFrom,
+            toSec = safeTo,
+            low = bands.low,
+            mid = bands.mid,
+            high = bands.high,
+        ).also { slice ->
+            synchronized(waveSliceCache) {
+                waveSliceCache[key] = slice
+            }
+        }
+    }
+
     private suspend fun openDataSource(context: Context, song: Song): MediaDataSource? {
-        val local = song.localPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(java.io.File(it)) }
-            ?: song.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
-            ?: runCatching { Downloads.verifiedSavedUri(song.videoId)?.let(Uri::parse) }.getOrNull()
-            ?: runCatching { Downloads.savedUri(context, song.videoId) }.getOrNull()
-        if (local != null && LocalAudioSource.isLocal(local)) {
-            LocalAudioSource.open(context.contentResolver, local)?.let { return it }
+        val candidates = listOfNotNull(
+            song.localPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(java.io.File(it)) },
+            song.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse),
+            runCatching { Downloads.verifiedSavedUri(song.videoId)?.let(Uri::parse) }.getOrNull(),
+            runCatching { Downloads.savedUri(context, song.videoId) }.getOrNull(),
+        )
+        for (uri in candidates) {
+            if (LocalAudioSource.isLocal(uri)) {
+                LocalAudioSource.open(context.contentResolver, uri)?.let { return it }
+            }
         }
         if (song.videoId.isBlank()) return null
         val watch = Uri.parse("bitchord://watch?v=${song.videoId}")

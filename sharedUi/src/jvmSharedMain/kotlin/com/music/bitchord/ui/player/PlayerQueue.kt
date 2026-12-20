@@ -15,8 +15,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -94,10 +97,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.music.bitchord.ui.components.longPressMenuClickable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Velocity
 import coil3.compose.AsyncImage
 import com.music.bitchord.ui.components.thumbnailBorder
@@ -106,9 +111,11 @@ import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.autoplaySectionStart
+import com.music.bitchord.playback.smart.CustomTransitionSpec
 import com.music.bitchord.ui.AppUi
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -537,6 +544,38 @@ internal fun InlineQueue(
             }
         }
         Spacer(Modifier.height(4.dp))
+        val smartFadeOn by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+        val customMixMap by PlayerPlatform.host.customMixTransitions.collectAsStateWithLifecycle()
+        val smartMixViewNow by PlayerSettings.smartMixView.collectAsStateWithLifecycle()
+        val showAutoMixControls = smartFadeOn && !controlsLocked && !selectionState.active
+        val nowPlaying = tracks.nowPlaying
+        val firstUpcoming = tracks.user.firstOrNull() ?: tracks.context.firstOrNull() ?: tracks.autoplay.firstOrNull()
+        if (showAutoMixControls &&
+            nowPlaying != null &&
+            firstUpcoming != null &&
+            !nowPlaying.song.isVideoOrigin &&
+            !firstUpcoming.song.isVideoOrigin
+        ) {
+            val nextPairKey = CustomTransitionSpec.pairKey(nowPlaying.song.videoId, firstUpcoming.song.videoId)
+            QueueNextAutoMixBanner(
+                outSong = nowPlaying.song,
+                inSong = firstUpcoming.song,
+                customSpec = customMixMap[nextPairKey],
+                onClick = {
+                    val activeBlend = smartMixViewNow
+                    if (activeBlend != null &&
+                        activeBlend.outgoing.videoId == nowPlaying.song.videoId &&
+                        activeBlend.incoming.videoId == firstUpcoming.song.videoId
+                    ) {
+                        MixViewRequest.customView = null
+                        MixViewRequest.open = true
+                    } else {
+                        PlayerPlatform.host.openPairMixEditor(nowPlaying.song, firstUpcoming.song, fromPlayer = true)
+                    }
+                },
+            )
+            Spacer(Modifier.height(6.dp))
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -610,7 +649,8 @@ internal fun InlineQueue(
                 }
                 if (tracks.user.isNotEmpty()) {
                     queueSection(tracks.user, QueueSection.USER, drag, controlsLocked, jumpTo, onSongMenu,
-                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
+                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState,
+                        showAutoMixControls, customMixMap)
                 }
                 queueHeadingItem(
                     "header-context", tracks.context.isNotEmpty(), reduceAnimation,
@@ -629,7 +669,8 @@ internal fun InlineQueue(
                 }
                 if (tracks.context.isNotEmpty()) {
                     queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, jumpTo, onSongMenu,
-                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
+                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState,
+                        showAutoMixControls, customMixMap)
                 }
                 queueHeadingItem(
                     "autoplay-heading", autoplayEnabled || tracks.autoplay.isNotEmpty(), reduceAnimation,
@@ -643,7 +684,8 @@ internal fun InlineQueue(
                 }
                 if (autoplayEnabled || tracks.autoplay.isNotEmpty()) {
                     queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, jumpTo, onSongMenu,
-                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
+                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState,
+                        showAutoMixControls, customMixMap)
                 }
             }
             // The held row, drawn over the list where the finger is. Positioned
@@ -701,30 +743,174 @@ private fun LazyListScope.queueSection(
     canCommitSwipe: (QueueTrack, QueueSwipeAction) -> Boolean,
     commitSwipe: suspend (QueueTrack, QueueSwipeAction) -> Boolean,
     selection: QueueSelectionState,
+    showAutoMixConnectors: Boolean = false,
+    customMixMap: Map<String, CustomTransitionSpec> = emptyMap(),
 ) {
-    items(rows, key = { it.key }) { track ->
-        val held = drag.held?.key == track.key
-        if (held) {
-            // Scrolled far enough to be disposed, the row takes its gesture
-            // with it and neither drag-end callback runs — end the drag here.
-            DisposableEffect(Unit) { onDispose { drag.end(track.key) } }
+    rows.forEachIndexed { index, track ->
+        item(key = track.key) {
+            val held = drag.held?.key == track.key
+            if (held) {
+                // Scrolled far enough to be disposed, the row takes its gesture
+                // with it and neither drag-end callback runs — end the drag here.
+                DisposableEffect(Unit) { onDispose { drag.end(track.key) } }
+            }
+            SwipeableQueueRow(
+                track = track,
+                onClick = { onJumpTo(track.timelineIndex) },
+                onLongPress = { onSongMenu(track.timelineIndex, track.song) },
+                locked = locked,
+                selection = selection,
+                draggable = !locked,
+                onDragStart = { drag.start(track.key, section) },
+                onDrag = drag::drag,
+                onDragEnd = { drag.end(track.key) },
+                swipesEnabled = swipesEnabled && !held,
+                reduceAnimation = reduceAnimation,
+                canCommitSwipe = canCommitSwipe,
+                commitSwipe = commitSwipe,
+                modifier = if (held) Modifier.alpha(0f) else queueMotion(reduceAnimation),
+            )
         }
-        SwipeableQueueRow(
-            track = track,
-            onClick = { onJumpTo(track.timelineIndex) },
-            onLongPress = { onSongMenu(track.timelineIndex, track.song) },
-            locked = locked,
-            selection = selection,
-            draggable = !locked,
-            onDragStart = { drag.start(track.key, section) },
-            onDrag = drag::drag,
-            onDragEnd = { drag.end(track.key) },
-            swipesEnabled = swipesEnabled && !held,
-            reduceAnimation = reduceAnimation,
-            canCommitSwipe = canCommitSwipe,
-            commitSwipe = commitSwipe,
-            modifier = if (held) Modifier.alpha(0f) else queueMotion(reduceAnimation),
+        val nextTrack = rows.getOrNull(index + 1)
+        if (showAutoMixConnectors &&
+            index < 14 &&
+            nextTrack != null &&
+            !track.song.isVideoOrigin &&
+            !nextTrack.song.isVideoOrigin
+        ) {
+            val outSong = track.song
+            val inSong = nextTrack.song
+            val pairKey = CustomTransitionSpec.pairKey(outSong.videoId, inSong.videoId)
+            val savedSpec = customMixMap[pairKey]
+            item(key = "mix-slot-${section.name}-$index") {
+                QueueTransitionConnectorChip(
+                    customSpec = savedSpec,
+                    onClick = { PlayerPlatform.host.openPairMixEditor(outSong, inSong, fromPlayer = true) },
+                )
+            }
+        }
+    }
+}
+
+private val QueueMixGreen = Color(0xFF1ED760)
+
+private fun formatMixChipSummary(customSpec: CustomTransitionSpec?, autoLabel: String): String {
+    if (customSpec == null) return autoLabel
+    val preset = customSpec.preset.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
+    val deltaPart = when {
+        abs(customSpec.outStartOffsetSec) >= 0.05 ->
+            String.format(Locale.ROOT, " · %s%.1fs", if (customSpec.outStartOffsetSec >= 0) "+" else "", customSpec.outStartOffsetSec)
+        abs(customSpec.inCueOffsetSec) >= 0.05 ->
+            String.format(Locale.ROOT, " · %s%.1fs", if (customSpec.inCueOffsetSec >= 0) "+" else "", customSpec.inCueOffsetSec)
+        else -> ""
+    }
+    return "${customSpec.bars} bars · $preset$deltaPart"
+}
+
+@Composable
+private fun QueueNextAutoMixBanner(
+    outSong: Song,
+    inSong: Song,
+    customSpec: CustomTransitionSpec?,
+    onClick: () -> Unit,
+) {
+    val autoLabel = stringResource(Res.string.mix_queue_auto)
+    val summary = formatMixChipSummary(customSpec, autoLabel)
+    val accent = if (customSpec != null) QueueMixGreen else Color.White.copy(alpha = 0.85f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (customSpec != null) QueueMixGreen.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.08f))
+            .border(
+                width = 0.8.dp,
+                color = if (customSpec != null) QueueMixGreen.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Tune,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(15.dp),
         )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "${stringResource(Res.string.mix_queue_automix_next)} · $summary",
+                color = accent,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${outSong.title} → ${inSong.title}",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(Res.string.mix_queue_edit),
+            color = Color.Black,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (customSpec != null) QueueMixGreen else Color.White)
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun QueueTransitionConnectorChip(
+    customSpec: CustomTransitionSpec?,
+    onClick: () -> Unit,
+) {
+    val autoLabel = stringResource(Res.string.mix_queue_auto)
+    val summary = formatMixChipSummary(customSpec, autoLabel)
+    val isCustom = customSpec != null
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 80.dp, top = 1.dp, bottom = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isCustom) QueueMixGreen.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
+                .border(
+                    width = 0.6.dp,
+                    color = if (isCustom) QueueMixGreen.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = null,
+                tint = if (isCustom) QueueMixGreen else Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = summary,
+                color = if (isCustom) QueueMixGreen else Color.White.copy(alpha = 0.70f),
+                fontSize = 11.sp,
+                fontWeight = if (isCustom) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -237,9 +237,15 @@
     <string name="mix_fx_lowpass">Low-pass filter</string>
     <string name="mix_fx_highpass">High-pass filter</string>
     <string name="mix_fx_echo">Echo out</string>
-    <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
+    <string name="mix_drag_hint">在整首歌曲范围内拖动位置条或波形 · 拖动曲线节点</string>
     <string name="search_a_song">搜索歌曲</string>
     <string name="search_a_song_subtitle">播放附近音乐，或哼唱、吹口哨、演唱约 10–15 秒</string>
     <string name="sound_style">音效风格</string>
     <string name="sound_style_normal">标准</string>
+    <string name="mix_snap_beat">节拍吸附</string>
+    <string name="mix_queue_automix_next">下一段 AutoMix</string>
+    <string name="mix_queue_edit">编辑</string>
+    <string name="mix_queue_auto">自动</string>
+    <string name="mix_deck_out_label">出歌</string>
+    <string name="mix_deck_in_label">入歌</string>
 </resources>

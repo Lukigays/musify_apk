@@ -66,4 +66,45 @@ class CustomMixModelsTest {
         val bpmSorted = sortSongsByBpm(listOf(s1, s2, s3)) { analyses[it.videoId]?.bpm ?: 0.0 }
         assertEquals(listOf("s2", "s3", "s1"), bpmSorted.map { it.videoId })
     }
+
+    @Test
+    fun `position bounds allow full-track placement and anchor resolves blocked fallback`() {
+        val anchorBlocked = resolveBaseTransitionAnchor(
+            planBlocked = true,
+            planTransitionStartSec = 0.0,
+            outDurationSec = 240.0,
+            spanSec = 10.0,
+        )
+        assertEquals(228.0, anchorBlocked, 0.01)
+
+        val anchorShortBlocked = resolveBaseTransitionAnchor(
+            planBlocked = true,
+            planTransitionStartSec = 180.0,
+            outDurationSec = 180.0,
+            spanSec = 10.0,
+        )
+        assertEquals(168.0, anchorShortBlocked, 0.01)
+
+        val bounds = computeMixPositionBounds(
+            outDurationSec = 240.0,
+            inDurationSec = 210.0,
+            anchorOutStartSec = anchorBlocked,
+            anchorInStartSec = 12.0,
+            spanSec = 10.0,
+            tempoRatio = 1.0,
+        )
+        assertTrue(bounds.anchorOutStartSec + bounds.minOutOffsetSec <= 0.51)
+        assertTrue(bounds.anchorOutStartSec + bounds.maxOutOffsetSec >= 229.7)
+        assertTrue(bounds.anchorInStartSec + bounds.minInOffsetSec <= 0.01)
+        assertTrue(bounds.anchorInStartSec + bounds.maxInOffsetSec >= 199.7)
+
+        val snapped = snapOffsetToBeat(
+            anchorStartSec = 100.0,
+            candidateOffsetSec = 1.38,
+            beatSec = 0.5,
+            minOffsetSec = -50.0,
+            maxOffsetSec = 50.0,
+        )
+        assertEquals(1.5, snapped, 0.001)
+    }
 }

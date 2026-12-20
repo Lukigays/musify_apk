@@ -90,13 +90,15 @@ class MixDeck(
     val decoding: Boolean = false,
     /** Media / video identifier used to persist and preview custom transition edits. */
     val videoId: String = "",
+    /** Original playback URI / local path so the Mix editor can decode waveform slices on drag. */
+    val sourceUri: String = "",
 ) {
     fun withWave(low: FloatArray, mid: FloatArray, high: FloatArray, start: Double, end: Double) = MixDeck(
-        title, artist, artworkUrl, bpm, key, durationMs, start, end, low, mid, high, analysing, decoding, videoId,
+        title, artist, artworkUrl, bpm, key, durationMs, start, end, low, mid, high, analysing, decoding, videoId, sourceUri,
     )
 
     fun withDecoding(decoding: Boolean) = if (decoding == this.decoding) this else MixDeck(
-        title, artist, artworkUrl, bpm, key, durationMs, waveStart, waveEnd, low, mid, high, analysing, decoding, videoId,
+        title, artist, artworkUrl, bpm, key, durationMs, waveStart, waveEnd, low, mid, high, analysing, decoding, videoId, sourceUri,
     )
 }
 

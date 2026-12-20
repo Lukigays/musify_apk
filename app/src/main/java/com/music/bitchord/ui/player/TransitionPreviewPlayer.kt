@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
@@ -224,12 +225,31 @@ object TransitionPreviewPlayer {
                     iPlayer.playWhenReady = false
                     oPlayer.playWhenReady = true
 
+                    var activeLoopOutStart = oStart
+                    var activeLoopInStart = iStart
+                    var outDragPendingSince = 0L
                     var incomingStarted = false
                     while (isActive) {
                         val oSec = oPlayer.currentPosition / 1000.0
                         val oNow = liveOutStart
                         val oStop = liveOutEnd.coerceAtLeast(oNow + 0.5)
+                        val iNow = liveInStart
                         val blendSpan = (oStop - oNow).coerceAtLeast(0.5)
+
+                        if (abs(oNow - activeLoopOutStart) > 0.25) {
+                            val nowMs = System.currentTimeMillis()
+                            if (outDragPendingSince == 0L) {
+                                outDragPendingSince = nowMs
+                            }
+                            if (nowMs - outDragPendingSince >= 160L) break
+                        } else {
+                            outDragPendingSince = 0L
+                            if (incomingStarted && abs(iNow - activeLoopInStart) > 0.25) {
+                                activeLoopInStart = iNow
+                                val elapsedInBlend = (oSec - oNow).coerceAtLeast(0.0) * liveTempoRatio
+                                iPlayer.seekTo(((iNow + elapsedInBlend) * 1000.0).roundToLong())
+                            }
+                        }
 
                         if (oSec < oNow) {
                             _progress.value = 0f
@@ -239,7 +259,9 @@ object TransitionPreviewPlayer {
                             iFilter.open()
                         } else if (oSec <= oStop) {
                             if (!incomingStarted) {
-                                iPlayer.seekTo((liveInStart * 1000.0).roundToLong())
+                                activeLoopInStart = iNow
+                                val elapsedInBlend = (oSec - oNow).coerceAtLeast(0.0) * liveTempoRatio
+                                iPlayer.seekTo(((iNow + elapsedInBlend) * 1000.0).roundToLong())
                                 iPlayer.playWhenReady = true
                                 incomingStarted = true
                             }

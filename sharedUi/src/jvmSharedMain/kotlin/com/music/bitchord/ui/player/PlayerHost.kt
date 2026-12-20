@@ -208,9 +208,18 @@ interface PlayerHost {
     val transitionPreviewActive: StateFlow<Boolean> get() = DefaultFalseFlow
     val transitionPreviewLoading: StateFlow<Boolean> get() = DefaultFalseFlow
     val transitionPreviewProgress: StateFlow<Float> get() = DefaultZeroFlow
+    val customMixTransitions: StateFlow<Map<String, CustomTransitionSpec>> get() = DefaultCustomTransitionsFlow
 
     fun saveCustomTransition(spec: CustomTransitionSpec) {}
     fun resetCustomTransition(outId: String, inId: String) {}
+    fun openPairMixEditor(outSong: Song, inSong: Song, fromPlayer: Boolean = true) {}
+    suspend fun loadMixWaveSlice(
+        videoId: String,
+        sourceUri: String,
+        durationMs: Long,
+        fromSec: Double,
+        toSec: Double,
+    ): MixWaveSlice? = null
     fun toggleTransitionPreview(
         view: MixTransitionView,
         draft: CustomTransitionSpec,
@@ -229,8 +238,18 @@ interface PlayerHost {
     fun stopTransitionPreview() {}
 }
 
+class MixWaveSlice(
+    val videoId: String,
+    val fromSec: Double,
+    val toSec: Double,
+    val low: FloatArray,
+    val mid: FloatArray,
+    val high: FloatArray,
+)
+
 private val DefaultFalseFlow = MutableStateFlow(false)
 private val DefaultZeroFlow = MutableStateFlow(0f)
+private val DefaultCustomTransitionsFlow = MutableStateFlow<Map<String, CustomTransitionSpec>>(emptyMap())
 
 data class PosterStudioRequest(
     val song: Song,

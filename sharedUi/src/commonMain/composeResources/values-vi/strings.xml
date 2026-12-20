@@ -237,9 +237,15 @@
     <string name="mix_fx_lowpass">Low-pass filter</string>
     <string name="mix_fx_highpass">High-pass filter</string>
     <string name="mix_fx_echo">Echo out</string>
-    <string name="mix_drag_hint">Drag waveforms on beat grid · Drag curve dots</string>
+    <string name="mix_drag_hint">Kéo thanh vị trí hoặc dạng sóng trên toàn bài · Kéo các điểm đường cong</string>
     <string name="search_a_song">Tìm kiếm bài hát</string>
     <string name="search_a_song_subtitle">Phát nhạc, ngân nga, huýt sáo hoặc hát khoảng 10–15 giây</string>
     <string name="sound_style">Kiểu âm thanh</string>
     <string name="sound_style_normal">Bình thường</string>
+    <string name="mix_snap_beat">Khớp nhịp</string>
+    <string name="mix_queue_automix_next">AutoMix tiếp theo</string>
+    <string name="mix_queue_edit">Sửa</string>
+    <string name="mix_queue_auto">Tự động</string>
+    <string name="mix_deck_out_label">RA</string>
+    <string name="mix_deck_in_label">VÀO</string>
 </resources>

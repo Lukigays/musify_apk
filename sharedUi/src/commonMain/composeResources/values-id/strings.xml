@@ -237,9 +237,15 @@
     <string name="mix_fx_lowpass">Filter low-pass</string>
     <string name="mix_fx_highpass">Filter high-pass</string>
     <string name="mix_fx_echo">Echo keluar</string>
-    <string name="mix_drag_hint">Geser waveform di grid beat · Geser titik kurva</string>
+    <string name="mix_drag_hint">Geser bar posisi atau waveform ke seluruh lagu · Geser titik kurva</string>
     <string name="search_a_song">Telusuri lagu</string>
     <string name="search_a_song_subtitle">Putar lagu sekitar, gumam, siul, atau nyanyi ~10–15 dtk</string>
     <string name="sound_style">Gaya suara</string>
     <string name="sound_style_normal">Normal</string>
+    <string name="mix_snap_beat">Pas beat</string>
+    <string name="mix_queue_automix_next">AutoMix Berikutnya</string>
+    <string name="mix_queue_edit">Edit</string>
+    <string name="mix_queue_auto">Auto</string>
+    <string name="mix_deck_out_label">KELUAR</string>
+    <string name="mix_deck_in_label">MASUK</string>
 </resources>

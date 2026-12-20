@@ -40,8 +40,10 @@ import com.music.bitchord.playback.smart.TransitionPlan
 import com.music.bitchord.playback.smart.TransitionStyle
 import com.music.bitchord.playback.smart.TransitionTrackInfo
 import com.music.bitchord.playback.smart.bassSwapFractionFor
+import com.music.bitchord.playback.smart.computeMixPositionBounds
 import com.music.bitchord.playback.smart.echoTailSeconds
 import com.music.bitchord.playback.smart.planTransition
+import com.music.bitchord.playback.smart.resolveBaseTransitionAnchor
 import com.music.bitchord.playback.smart.sampleCurve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -283,6 +285,8 @@ class CrossfadeController(
     init {
         CustomMixStore.onTransitionChanged = { _, _ ->
             mixPreviewKey = ""
+            pausedMarkerAt = 0L
+            lastPlanVerdict = ""
         }
     }
 
@@ -1211,25 +1215,48 @@ class CrossfadeController(
         // The DJ planner is Automix now; there is no separate mode switch.
         val advanced = true
 
+        val customSpec = CustomMixStore.getTransition(currentItem.mediaId, nextItem.mediaId)
+        val currentSec = player.currentPosition / 1000.0
+        val durationSec = duration / 1000.0
+        val nextDurationSec = nextDuration / 1000.0
+
         val basePlan = planTransition(
             analysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
             currentTrack = currentItem.toTransitionInfo(duration),
             nextTrack = nextItem.toTransitionInfo(nextDuration),
-            currentTime = player.currentPosition / 1000.0,
-            duration = duration / 1000.0,
+            currentTime = if (customSpec != null) 0.0 else currentSec,
+            duration = durationSec,
             fadeSeconds = fallbackSeconds,
             mode = CrossfadeMode.SMART,
             advanced = advanced,
         )
-        val customSpec = CustomMixStore.getTransition(currentItem.mediaId, nextItem.mediaId)
-        val plan = applyCustomTransition(
+        val customPlan = applyCustomTransition(
             basePlan = basePlan,
             custom = customSpec,
-            durationSec = duration / 1000.0,
-            nextDurationSec = nextDuration / 1000.0,
+            durationSec = durationSec,
+            nextDurationSec = nextDurationSec,
             currentAnalysis = currentAnalysis,
+            currentTimeSec = currentSec,
         )
+        val plan = if (customSpec != null && currentSec > customPlan.transitionEnd + 3.0) {
+            // Listener is already past their saved early cue point while editing/listening;
+            // fall back gracefully to end-of-track auto transition for this play while keeping
+            // the preview displaying their saved custom edit.
+            planTransition(
+                analysis = currentAnalysis,
+                nextAnalysis = nextAnalysis,
+                currentTrack = currentItem.toTransitionInfo(duration),
+                nextTrack = nextItem.toTransitionInfo(nextDuration),
+                currentTime = currentSec,
+                duration = durationSec,
+                fadeSeconds = fallbackSeconds,
+                mode = CrossfadeMode.SMART,
+                advanced = advanced,
+            )
+        } else {
+            customPlan
+        }
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
         val verdict = "${plan.reason}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
@@ -1249,7 +1276,7 @@ class CrossfadeController(
 
         lastSmartPlan = plan
         lastSmartPlanStartMs = (plan.transitionStart * 1000).roundToLong()
-        publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, plan, advanced, customSpec)
+        publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, customPlan, advanced, customSpec)
 
         // The loop mix first: a pair it can do never reaches the blend below (unless user edited this transition manually).
         val loop = if (customSpec == null) {
@@ -1303,8 +1330,8 @@ class CrossfadeController(
         val markable = !plan.blocked &&
             plan.markerVisible &&
             duration > 0L &&
-            analysisState.current == TrackAnalysisState.ANALYSED &&
-            analysisState.next in MEASURED_ENOUGH_TO_ENTER_ON &&
+            (customSpec != null || (analysisState.current == TrackAnalysisState.ANALYSED &&
+                analysisState.next in MEASURED_ENOUGH_TO_ENTER_ON)) &&
             // Last, because it is the only one that can read the cache.
             nextStreamReady(nextItem)
         val markerVerdict = when {
@@ -1388,20 +1415,36 @@ class CrossfadeController(
         durationSec: Double,
         nextDurationSec: Double,
         currentAnalysis: TrackAnalysis,
+        currentTimeSec: Double = 0.0,
     ): TransitionPlan {
         if (custom == null || durationSec <= 0.0) return basePlan
         val beatSec = basePlan.beatSeconds.takeIf { it > 0.0 }
             ?: (if (currentAnalysis.isUsable && currentAnalysis.bpm > 0.0) 60.0 / currentAnalysis.bpm else 0.5)
         val rawSpan = (custom.bars * 4 * beatSec).coerceIn(2.0, (durationSec * 0.45).coerceAtLeast(3.0))
-        val anchorStart = (basePlan.transitionStart + custom.outStartOffsetSec)
-            .coerceIn(1.0, (durationSec - rawSpan - 0.3).coerceAtLeast(1.0))
-        val newEnd = (anchorStart + rawSpan).coerceAtMost(durationSec - 0.15)
+        val ratio = basePlan.incomingPlaybackRate / basePlan.outgoingPlaybackRate.coerceAtLeast(0.01)
+        val anchorBaseOut = resolveBaseTransitionAnchor(
+            planBlocked = basePlan.blocked,
+            planTransitionStartSec = basePlan.transitionStart,
+            outDurationSec = durationSec,
+            spanSec = rawSpan,
+        )
+        val bounds = computeMixPositionBounds(
+            outDurationSec = durationSec,
+            inDurationSec = nextDurationSec.takeIf { it > 0.0 } ?: 180.0,
+            anchorOutStartSec = anchorBaseOut,
+            anchorInStartSec = basePlan.incomingCueTime,
+            spanSec = rawSpan,
+            tempoRatio = ratio,
+        )
+        val outOffset = custom.outStartOffsetSec.coerceIn(bounds.minOutOffsetSec, bounds.maxOutOffsetSec)
+        val inOffset = custom.inCueOffsetSec.coerceIn(bounds.minInOffsetSec, bounds.maxInOffsetSec)
+        val anchorStart = bounds.anchorOutStartSec + outOffset
+        val newEnd = (anchorStart + bounds.spanSec).coerceAtMost((durationSec - 0.15).coerceAtLeast(anchorStart + 1.0))
         val finalSpan = (newEnd - anchorStart).coerceAtLeast(1.5)
-        val maxNext = (nextDurationSec - 2.0).coerceAtLeast(0.0)
-        val newCue = (basePlan.incomingCueTime + custom.inCueOffsetSec).coerceIn(0.0, maxNext)
+        val newCue = bounds.anchorInStartSec + inOffset
         val swapFrac = bassSwapFractionFor(custom.eqMode)
         return basePlan.copy(
-            shouldStart = true,
+            shouldStart = currentTimeSec >= anchorStart,
             markerVisible = true,
             blocked = false,
             transitionStart = anchorStart,
@@ -2213,11 +2256,14 @@ class CrossfadeController(
         wantIn: Boolean = true,
     ) {
         val span = (outEnd - outStart).coerceAtLeast(0.5)
-        val pad = span * MIX_VIEW_CONTEXT + MIX_PREFETCH_PAD_SECONDS
+        val extraPad = if (AppSettings.mixViewOpen.value) MIX_OPEN_PREFETCH_PAD_SECONDS else MIX_PREFETCH_PAD_SECONDS
+        val pad = span * MIX_VIEW_CONTEXT + extraPad
+        val outDurSec = if (outDurationMs > 0L) outDurationMs / 1000.0 else outEnd + pad
+        val inDurSec = if (inDurationMs > 0L) inDurationMs / 1000.0 else inStart + (span + pad) * ratio
         val outFrom = (outStart - pad).coerceAtLeast(0.0)
-        val outTo = outEnd + pad
+        val outTo = (outEnd + pad).coerceAtMost(outDurSec)
         val inFrom = (inStart - pad * ratio).coerceAtLeast(0.0)
-        val inTo = inStart + (span + pad) * ratio
+        val inTo = (inStart + (span + pad) * ratio).coerceAtMost(inDurSec)
         val pair = "${outItem.mediaId}->${inItem.mediaId}"
         if (mixWavePair != null && mixWavePair != pair) failedWaveAt.clear()
         val outReady = !wantOut || waveFailedRecently(outItem.mediaId) ||
@@ -2391,6 +2437,7 @@ class CrossfadeController(
             waveEnd = to,
             analysing = analysing,
             videoId = item.mediaId,
+            sourceUri = item.localConfiguration?.uri?.toString().orEmpty(),
         )
 
         mixPreviewIds = ids
@@ -2481,6 +2528,7 @@ class CrossfadeController(
             waveStart = from,
             waveEnd = to,
             videoId = item.mediaId,
+            sourceUri = item.localConfiguration?.uri?.toString().orEmpty(),
         )
 
         AppSettings.smartMixProgress.value = 0f
@@ -4179,6 +4227,9 @@ class CrossfadeController(
 
         /** Extra decoded either side of the popup's own window, for a plan that shifts before it arms. */
         const val MIX_PREFETCH_PAD_SECONDS = 3.0
+
+        /** Wider prefetch while the Mix editor is actively open so manual drags have rich waveforms immediately. */
+        const val MIX_OPEN_PREFETCH_PAD_SECONDS = 25.0
 
         /** Points the mix popup's fader lines are sampled at. */
         const val MIX_VIEW_FADER_POINTS = 64
