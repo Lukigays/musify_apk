@@ -3889,8 +3889,9 @@ class CrossfadeController(
      * low-pass is already taking it away.
      */
     private fun mixFall(progress: Float): Float {
-        if (render.echo && (render.customSpec == null || render.customSpec.effectMode == MixEffectMode.ECHO_OUT)) return 1f
-        render.customSpec?.let { custom ->
+        val custom = render.customSpec
+        if (render.echo && (custom == null || custom.effectMode == MixEffectMode.ECHO_OUT)) return 1f
+        if (custom != null) {
             if (custom.effectMode == MixEffectMode.ECHO_OUT) return 1f
             return sampleCurve(custom.outNodes, progress)
         }

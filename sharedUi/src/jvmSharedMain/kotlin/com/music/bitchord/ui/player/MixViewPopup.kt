@@ -1844,7 +1844,7 @@ fun CustomPairMixOverlay(hazeState: HazeState) {
     val open = MixViewRequest.open && customView != null && !MixViewRequest.openedFromPlayer
     var held by remember { mutableStateOf<MixTransitionView?>(null) }
     LaunchedEffect(customView, open, MixViewRequest.openedFromPlayer) {
-        if (open && customView != null) {
+        if (open) {
             held = customView
         } else if (!MixViewRequest.open && !MixViewRequest.openedFromPlayer) {
             PlayerPlatform.host.stopTransitionPreview()
