@@ -200,14 +200,13 @@ object TransitionPreviewPlayer {
                 _loading.value = false
                 _active.value = true
 
-                // Loop seamlessly across [outStart - 1.2s .. outEnd + 1.0s] while the blend spans [outStart..outEnd].
+                // Loop seamlessly across [outStart - 0.35s .. outEnd + 0.55s] while the blend spans [outStart..outEnd].
                 while (isActive) {
-                    val preRoll = 1.2
-                    val postRoll = 1.0
+                    val preRoll = 0.35
+                    val postRoll = 0.55
                     val oStart = liveOutStart
                     val oEnd = liveOutEnd.coerceAtLeast(oStart + 0.5)
                     val iStart = liveInStart
-                    val span = (oEnd - oStart).coerceAtLeast(0.5)
                     val startFrom = (oStart - preRoll).coerceAtLeast(0.0)
 
                     oFilter.open()
@@ -227,28 +226,50 @@ object TransitionPreviewPlayer {
 
                     var activeLoopOutStart = oStart
                     var activeLoopInStart = iStart
-                    var outDragPendingSince = 0L
+                    var lastSeenOut = oStart
+                    var outMovedAt = 0L
+                    var lastSeenIn = iStart
+                    var inMovedAt = 0L
                     var incomingStarted = false
                     while (isActive) {
-                        val oSec = oPlayer.currentPosition / 1000.0
+                        var oSec = oPlayer.currentPosition / 1000.0
                         val oNow = liveOutStart
                         val oStop = liveOutEnd.coerceAtLeast(oNow + 0.5)
                         val iNow = liveInStart
                         val blendSpan = (oStop - oNow).coerceAtLeast(0.5)
+                        val nowMs = System.currentTimeMillis()
 
                         if (abs(oNow - activeLoopOutStart) > 0.25) {
-                            val nowMs = System.currentTimeMillis()
-                            if (outDragPendingSince == 0L) {
-                                outDragPendingSince = nowMs
+                            if (abs(oNow - lastSeenOut) > 0.05) {
+                                lastSeenOut = oNow
+                                outMovedAt = nowMs
                             }
-                            if (nowMs - outDragPendingSince >= 160L) break
+                            if (nowMs - outMovedAt >= 110L) {
+                                if (incomingStarted) {
+                                    val elapsedInBlend = ((iPlayer.currentPosition / 1000.0 - activeLoopInStart) / liveTempoRatio)
+                                        .coerceIn(0.0, blendSpan)
+                                    activeLoopOutStart = oNow
+                                    oSec = oNow + elapsedInBlend
+                                    oPlayer.seekTo((oSec * 1000.0).roundToLong())
+                                } else {
+                                    break
+                                }
+                            }
                         } else {
-                            outDragPendingSince = 0L
-                            if (incomingStarted && abs(iNow - activeLoopInStart) > 0.25) {
+                            lastSeenOut = oNow
+                        }
+                        if (incomingStarted && abs(iNow - activeLoopInStart) > 0.25) {
+                            if (abs(iNow - lastSeenIn) > 0.05) {
+                                lastSeenIn = iNow
+                                inMovedAt = nowMs
+                            }
+                            if (nowMs - inMovedAt >= 110L) {
                                 activeLoopInStart = iNow
                                 val elapsedInBlend = (oSec - oNow).coerceAtLeast(0.0) * liveTempoRatio
                                 iPlayer.seekTo(((iNow + elapsedInBlend) * 1000.0).roundToLong())
                             }
+                        } else {
+                            lastSeenIn = iNow
                         }
 
                         if (oSec < oNow) {

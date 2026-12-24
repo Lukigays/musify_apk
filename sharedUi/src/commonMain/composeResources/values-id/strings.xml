@@ -219,11 +219,11 @@
     <string name="mix_volume">Volume</string>
     <string name="mix_eq">EQ</string>
     <string name="mix_effects">Efek</string>
-    <string name="mix_preset_auto">Otomatis</string>
+    <string name="mix_preset_auto">Campur</string>
     <string name="mix_preset_fade">Fade</string>
     <string name="mix_preset_rise">Rise</string>
     <string name="mix_preset_blend">Blend</string>
-    <string name="mix_curve_overlap">Overlap</string>
+    <string name="mix_curve_overlap">Campur penuh</string>
     <string name="mix_curve_smooth">Crossfade halus</string>
     <string name="mix_curve_custom">Kurva kustom</string>
     <string name="mix_eq_centre_swap">Tukar bass tengah</string>

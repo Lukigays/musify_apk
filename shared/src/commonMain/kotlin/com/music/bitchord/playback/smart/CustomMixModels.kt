@@ -73,7 +73,7 @@ data class MixCurveNode(
 data class CustomTransitionSpec(
     val outId: String,
     val inId: String,
-    val bars: Int = 4,
+    val bars: Int = 8,
     val outStartOffsetSec: Double = 0.0,
     val inCueOffsetSec: Double = 0.0,
     val preset: MixPreset = MixPreset.AUTO,
@@ -87,7 +87,7 @@ data class CustomTransitionSpec(
     fun pairKey(): String = pairKey(outId, inId)
 
     companion object {
-        val ALLOWED_BARS = listOf(2, 4, 8, 16)
+        val ALLOWED_BARS = listOf(2, 4, 8, 16, 32)
 
         fun pairKey(outId: String, inId: String): String = "$outId->$inId"
     }
@@ -113,20 +113,14 @@ fun defaultOutNodes(
     )
     preset == MixPreset.RISE -> listOf(
         MixCurveNode(0.0f, 1.0f),
-        MixCurveNode(0.45f, 0.96f),
-        MixCurveNode(0.80f, 0.48f),
-        MixCurveNode(1.0f, 0.0f),
-    )
-    preset == MixPreset.BLEND -> listOf(
-        MixCurveNode(0.0f, 1.0f),
-        MixCurveNode(0.35f, 0.94f),
-        MixCurveNode(0.68f, 0.76f),
+        MixCurveNode(0.55f, 0.96f),
+        MixCurveNode(0.85f, 0.50f),
         MixCurveNode(1.0f, 0.0f),
     )
     else -> listOf(
         MixCurveNode(0.0f, 1.0f),
-        MixCurveNode(0.35f, 0.92f),
-        MixCurveNode(0.72f, 0.56f),
+        MixCurveNode(0.48f, 1.0f),
+        MixCurveNode(0.93f, 0.96f),
         MixCurveNode(1.0f, 0.0f),
     )
 }
@@ -143,20 +137,14 @@ fun defaultInNodes(
     )
     preset == MixPreset.RISE -> listOf(
         MixCurveNode(0.0f, 0.0f),
-        MixCurveNode(0.22f, 0.62f),
-        MixCurveNode(0.55f, 0.94f),
-        MixCurveNode(1.0f, 1.0f),
-    )
-    preset == MixPreset.BLEND -> listOf(
-        MixCurveNode(0.0f, 0.0f),
-        MixCurveNode(0.32f, 0.78f),
-        MixCurveNode(0.65f, 0.95f),
+        MixCurveNode(0.18f, 0.68f),
+        MixCurveNode(0.52f, 0.96f),
         MixCurveNode(1.0f, 1.0f),
     )
     else -> listOf(
         MixCurveNode(0.0f, 0.0f),
-        MixCurveNode(0.28f, 0.56f),
-        MixCurveNode(0.65f, 0.92f),
+        MixCurveNode(0.07f, 0.96f),
+        MixCurveNode(0.52f, 1.0f),
         MixCurveNode(1.0f, 1.0f),
     )
 }

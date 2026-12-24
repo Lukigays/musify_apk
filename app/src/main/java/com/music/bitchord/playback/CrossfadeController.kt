@@ -1420,7 +1420,9 @@ class CrossfadeController(
         if (custom == null || durationSec <= 0.0) return basePlan
         val beatSec = basePlan.beatSeconds.takeIf { it > 0.0 }
             ?: (if (currentAnalysis.isUsable && currentAnalysis.bpm > 0.0) 60.0 / currentAnalysis.bpm else 0.5)
-        val rawSpan = (custom.bars * 4 * beatSec).coerceIn(2.0, (durationSec * 0.45).coerceAtLeast(3.0))
+        val maxMixSpan = (minOf(durationSec, nextDurationSec.takeIf { it > 0.0 } ?: durationSec) * 0.85)
+            .coerceAtLeast(3.0)
+        val rawSpan = (custom.bars * 4 * beatSec).coerceIn(2.0, maxMixSpan)
         val ratio = basePlan.incomingPlaybackRate / basePlan.outgoingPlaybackRate.coerceAtLeast(0.01)
         val anchorBaseOut = resolveBaseTransitionAnchor(
             planBlocked = basePlan.blocked,
@@ -2011,7 +2013,11 @@ class CrossfadeController(
             .takeIf { it != C.TIME_UNSET && it > 0L }
             ?.minus(incomingCueTimeMs)
             ?.coerceAtLeast(0L)
-        val incomingCap = remainingIncoming?.div(3) ?: Long.MAX_VALUE
+        val incomingCap = if (render.customSpec != null) {
+            remainingIncoming?.minus(400L)?.coerceAtLeast(1500L) ?: Long.MAX_VALUE
+        } else {
+            remainingIncoming?.div(3) ?: Long.MAX_VALUE
+        }
         return minOf(fadeMs, incomingCap).coerceAtLeast(1L)
     }
 
@@ -3459,13 +3465,8 @@ class CrossfadeController(
      */
     private fun rideStyle(progress: Float) {
         render.customSpec?.let { custom ->
-            if (custom.preset != MixPreset.AUTO ||
-                custom.eqMode != MixEqMode.CENTRE_BASS_SWAP ||
-                custom.effectMode != MixEffectMode.NONE
-            ) {
-                rideCustomSpec(custom, progress)
-                return
-            }
+            rideCustomSpec(custom, progress)
+            return
         }
         when (render.style) {
             TransitionStyle.DJ_FILTER -> when (render.filterVariant) {
@@ -3531,7 +3532,19 @@ class CrossfadeController(
             }
             MixEffectMode.ECHO_OUT -> {
                 tracks.incoming(inLp, inHp)
-                rideEchoOut(progress)
+                if (render.echo) {
+                    rideEchoOut(progress)
+                } else {
+                    val echoAt = 0.78
+                    val echoFrom = 0.66
+                    val handover = ((p - (echoAt - 0.12)) / 0.12).coerceIn(0.0, 1.0)
+                    tracks.outgoing(TransitionFilterProcessor.OPEN_HZ, bassCutoff(handover))
+                    if (p >= echoFrom) {
+                        val send = if (p >= echoAt) 0f else ((p - echoFrom) / (echoAt - echoFrom)).toFloat()
+                        val dry = (1.0 - ((p - echoAt) / 0.08).coerceIn(0.0, 1.0)).toFloat()
+                        tracks.outgoingEcho(0.5f, send, dry)
+                    }
+                }
                 return
             }
         }
@@ -3853,9 +3866,7 @@ class CrossfadeController(
      */
     private fun mixRise(progress: Float): Float {
         render.customSpec?.let { custom ->
-            if (custom.volumeCurve == MixVolumeCurve.CUSTOM || custom.preset != MixPreset.AUTO) {
-                return sampleCurve(custom.inNodes, progress)
-            }
+            return sampleCurve(custom.inNodes, progress)
         }
         if (!render.advanced) return riseGain(progress)
         val styled = when (render.style) {
@@ -3878,11 +3889,10 @@ class CrossfadeController(
      * low-pass is already taking it away.
      */
     private fun mixFall(progress: Float): Float {
-        if (render.echo) return 1f
+        if (render.echo && (render.customSpec == null || render.customSpec.effectMode == MixEffectMode.ECHO_OUT)) return 1f
         render.customSpec?.let { custom ->
-            if (custom.volumeCurve == MixVolumeCurve.CUSTOM || custom.preset != MixPreset.AUTO) {
-                return sampleCurve(custom.outNodes, progress)
-            }
+            if (custom.effectMode == MixEffectMode.ECHO_OUT) return 1f
+            return sampleCurve(custom.outNodes, progress)
         }
         if (!render.advanced) return fallGain(progress)
         // The fader carries the repeats too, so an echo out leaves it up and

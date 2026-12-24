@@ -36,6 +36,12 @@ class CustomMixModelsTest {
         val blend = withAppliedMixPreset(base, MixPreset.BLEND)
         assertEquals(MixEqMode.THREE_BAND_FADE, blend.eqMode)
         assertEquals(MixEffectMode.LOW_PASS, blend.effectMode)
+
+        // Default Mix/Overlap sustains high level across the mix window instead of a narrow fade.
+        assertEquals(8, base.bars)
+        assertTrue(32 in CustomTransitionSpec.ALLOWED_BARS)
+        assertTrue(sampleCurve(base.outNodes, 0.5f) >= 0.95f)
+        assertTrue(sampleCurve(base.inNodes, 0.5f) >= 0.95f)
     }
 
     @Test

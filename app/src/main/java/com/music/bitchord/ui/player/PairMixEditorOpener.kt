@@ -183,8 +183,12 @@ object PairMixEditorOpener {
 
         val beatSec = basePlan.beatSeconds.takeIf { it > 0.0 }
             ?: if (outAnalysis.isUsable && outAnalysis.bpm > 0.0) 60.0 / outAnalysis.bpm else 0.5
-        val bars = saved?.bars ?: ((basePlan.fadeSeconds / (beatSec * 4.0)).roundToInt().coerceIn(2, 16))
-        val span = ((saved?.bars ?: bars) * 4 * beatSec).coerceIn(2.0, (outDurSec * 0.45).coerceAtLeast(3.0))
+        val inferredBars = CustomTransitionSpec.ALLOWED_BARS
+            .minByOrNull { abs(it - (basePlan.fadeSeconds / (beatSec * 4.0)).roundToInt().coerceAtLeast(8)) }
+            ?: 8
+        val bars = saved?.bars ?: inferredBars
+        val maxSpan = (minOf(outDurSec, inDurSec) * 0.85).coerceAtLeast(3.0)
+        val span = (bars * 4 * beatSec).coerceIn(2.0, maxSpan)
         val defaultOutStart = resolveBaseTransitionAnchor(
             planBlocked = basePlan.blocked,
             planTransitionStartSec = basePlan.transitionStart,
@@ -281,7 +285,7 @@ object PairMixEditorOpener {
             customSpec = saved ?: CustomTransitionSpec(
                 outId = outSong.videoId,
                 inId = inSong.videoId,
-                bars = bars.coerceIn(2, 16),
+                bars = bars.coerceIn(2, 32),
             ),
             tempoRatio = ratio,
         )
@@ -418,11 +422,17 @@ object PairMixEditorOpener {
             }
         }
         if (song.videoId.isBlank()) return null
-        val watch = Uri.parse("bitchord://watch?v=${song.videoId}")
-        val renditions = AudioCache.renditionsOf(watch)
-        val best = renditions.filter { it.isComplete }.minByOrNull { it.contentLength }
-            ?: renditions.maxByOrNull { it.cachedPrefix }
-            ?: return null
-        return AudioCache.renditionDataSource(watch, best)
+        val urisToCheck = buildList {
+            song.localUri?.takeIf { it.startsWith("bitchord://") }?.let { add(Uri.parse(it)) }
+            add(Uri.parse("bitchord://watch?v=${song.videoId}"))
+        }
+        for (watch in urisToCheck) {
+            val renditions = AudioCache.renditionsOf(watch).filter { it.cachedPrefix > 0L }
+            val best = renditions.filter { it.isComplete }.minByOrNull { it.contentLength }
+                ?: renditions.maxByOrNull { it.cachedPrefix }
+                ?: continue
+            return AudioCache.renditionDataSource(watch, best)
+        }
+        return null
     }
 }
